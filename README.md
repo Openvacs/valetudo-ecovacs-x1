@@ -59,11 +59,18 @@ itsjfx. Provenance, licensing, and the full list of changed files are in
 
 This fork does not install itself. It requires an X1 that has been rooted and has this backend
 flashed in place of the stock one. That involves UART access, a device-specific root step, and
-an in-place rootfs update. The build constraints (the robot's Node 18 / kernel 4.14 runtime),
-the image build, and the on-device deployment are documented in the [companion research repo](https://github.com/GrahamKowalski/ecovacs-x1-research)'s
-`deploy/RUNBOOK.md`. Treat rooting and reflashing as advanced: the individual steps are well
-documented and not hard to follow, but a mistake is recoverable only via UART plus a backup, so
-have both ready before you start.
+an in-place rootfs update.
+
+UART wiring, the confirmed root-password algorithm, and concrete login steps are in
+[docs/pages/installation/ecovacs.md](docs/pages/installation/ecovacs.md), backed by
+[scripts/New-EcovacsRootPassword.ps1](scripts/New-EcovacsRootPassword.ps1) for deriving the
+password from your robot's serial number. The build constraints (the robot's Node 18 / kernel
+4.14 runtime), the image build, and the on-device deployment are documented in the
+[companion research repo](https://github.com/GrahamKowalski/ecovacs-x1-research)'s
+`deploy/RUNBOOK.md`, and the deployment model (binary placement, boot hook, SSH, rollback) is in
+[ECOVACS-FORK.md](ECOVACS-FORK.md#deploying-to-the-robot). Treat rooting and reflashing as
+advanced: the individual steps are well documented and not hard to follow, but a mistake is
+recoverable only via UART plus a backup, so have both ready before you start.
 
 Once running, the backend serves the Valetudo web UI and REST API on port 80 over the LAN, and
 connects to an MQTT broker for Home Assistant autodiscovery.
