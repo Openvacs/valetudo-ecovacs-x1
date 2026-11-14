@@ -66,6 +66,12 @@ on the robot). The ROS master only listens on localhost, so this path is for the
 running on the robot (post-reflash); off-robot development uses the research repo's stream
 tools. Tested against a fake ROS graph in `test/lib/robots/ecovacs/ros/`.
 
+On openvacs (no stock ROS graph) battery and charger state come from the `mcud` status file instead:
+set `ecovacsMcudStatusPath` (e.g. `/run/mcud.status`, optional `ecovacsMcudPollInterval` in ms,
+default 5000) and leave `ecovacsRosMasterUri` unset. The file is polled and mapped to the battery
+attribute (charging/charged/discharging). The link is TypeScript (`EcovacsMcudLink.ts`); on openvacs the backend
+runs unbundled on the system Node 26, which strips the types at load time, so no build step is needed.
+
 The `/task/WorkManage` service request layout (whose live md5 matches no firmware-dump
 definition) was reconstructed on the device by an empirical array-walk and is covered by
 byte-exact tests; it and the other control paths are now wired as capabilities (below).

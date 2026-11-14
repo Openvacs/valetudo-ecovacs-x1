@@ -8,6 +8,8 @@ const EcocloudRecorder = require("../../ecovacs/EcocloudRecorder");
 const EcocloudRedactor = require("../../ecovacs/EcocloudRedactor");
 const EcovacsCommandFactory = require("./EcovacsCommandFactory");
 const EcovacsMapParser = require("./EcovacsMapParser");
+// @ts-ignore TS 4.8 cannot import .ts; Node 26 strips the types at load time
+const EcovacsMcudLink = require("./EcovacsMcudLink.ts");
 const EcovacsRobotStateParser = require("./EcovacsRobotStateParser");
 const EcovacsRosLink = require("./ros/EcovacsRosLink");
 const entities = require("../../entities");
@@ -65,9 +67,9 @@ class EcovacsX1OmniValetudoRobot extends ValetudoRobot {
         let tlsKey;
         let tlsCert;
 
-        // Pure-local (ROS) mode: the Ecocloud mock is optional. When the ROS link is
+        // Pure-local (ROS or openvacs mcud) mode: the Ecocloud mock is optional. When the ROS link is
         // configured, missing TLS certs are not fatal; state and control use the ROS link.
-        const rosConfigured = !!this.implConfig["ecovacsRosMasterUri"];
+        const rosConfigured = !!this.implConfig["ecovacsRosMasterUri"] || !!this.implConfig["ecovacsMcudStatusPath"];
         let ecocloudDisabled = false;
 
         if (tlsKeyPath || tlsCertPath) {
@@ -75,7 +77,7 @@ class EcovacsX1OmniValetudoRobot extends ValetudoRobot {
                 if (!rosConfigured) {
                     throw new Error(`Ecocloud TLS key/certificate not found at "${tlsKeyPath}" and "${tlsCertPath}". Unable to mock the cloud.`);
                 }
-                Logger.info(`Ecocloud TLS key/certificate not found at "${tlsKeyPath}" and "${tlsCertPath}"; running ROS-only, cloud mock disabled.`);
+                Logger.info(`Ecocloud TLS key/certificate not found at "${tlsKeyPath}" and "${tlsCertPath}"; running local-only, cloud mock disabled.`);
                 ecocloudDisabled = true;
             } else {
                 tlsKey = fs.readFileSync(tlsKeyPath);
@@ -197,9 +199,9 @@ class EcovacsX1OmniValetudoRobot extends ValetudoRobot {
     }
 
     async pollState() {
-        // With the ROS link active, the state attributes are kept current by the topic
-        // subscriptions (handleRobotState/handleWorkState), so there is nothing to poll.
-        if (this.rosLink) {
+        // With the ROS or mcud link active, the attributes are kept current by that link
+        // (handleRobotState/handleWorkState/handleMcudStatus), so there is nothing to poll.
+        if (this.rosLink || this.mcudLink || !this.ecocloud) {
             return this.state;
         }
 
@@ -273,6 +275,19 @@ class EcovacsX1OmniValetudoRobot extends ValetudoRobot {
             // The /setting/* topics only publish on change, so read the current presets once
             // via SettingManage GET. The master can be slow right after boot, so retry a bit.
             this.refreshSettingsWithRetry(SETTINGS_REFRESH_ATTEMPTS);
+        }
+
+        // openvacs has no stock ROS graph: battery and charger state come from the mcud status file.
+        // ROS, when linked, is authoritative and mcud is not polled.
+        const mcudPath = this.implConfig["ecovacsMcudStatusPath"];
+        if (mcudPath && !this.rosLink) {
+            this.mcudLink = new EcovacsMcudLink({
+                robot: this,
+                path: mcudPath,
+                pollIntervalMs: this.implConfig["ecovacsMcudPollInterval"]
+            });
+            this.mcudLink.start();
+            Logger.info(`mcud status link started on ${mcudPath}`);
         }
 
         // Only state whether they're set. The values are device secrets and logs tend to get shared
@@ -438,6 +453,26 @@ class EcovacsX1OmniValetudoRobot extends ValetudoRobot {
             }));
         }
 
+        this.updateStatus();
+    }
+
+    /**
+     * Update battery and charge state from the openvacs mcud status file.
+     *
+     * @public
+     * @param {{battery: number, onCharger: boolean}} s
+     */
+    handleMcudStatus(s) {
+        let flag = stateAttrs.BatteryStateAttribute.FLAG.DISCHARGING;
+        if (s.onCharger) {
+            flag = s.battery >= 100 ?
+                stateAttrs.BatteryStateAttribute.FLAG.CHARGED :
+                stateAttrs.BatteryStateAttribute.FLAG.CHARGING;
+        }
+        this.state.upsertFirstMatchingAttribute(new stateAttrs.BatteryStateAttribute({
+            level: s.battery,
+            flag: flag
+        }));
         this.updateStatus();
     }
 
@@ -943,6 +978,9 @@ class EcovacsX1OmniValetudoRobot extends ValetudoRobot {
         await super.shutdown();
         if (this.rosLink) {
             this.rosLink.stop();
+        }
+        if (this.mcudLink) {
+            this.mcudLink.stop();
         }
         if (this.ecocloud) {
             await this.ecocloud.shutdown();
