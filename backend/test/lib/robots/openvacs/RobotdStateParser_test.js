@@ -1,0 +1,372 @@
+const assert = require("node:assert");
+const RobotdStateParser = require("../../../../lib/robots/openvacs/RobotdStateParser.ts");
+const { test } = require("node:test");
+
+test("non-object input returns null", () => {
+    assert.strictEqual(RobotdStateParser.PARSE(null), null);
+    assert.strictEqual(RobotdStateParser.PARSE(undefined), null);
+    assert.strictEqual(RobotdStateParser.PARSE("state"), null);
+    assert.strictEqual(RobotdStateParser.PARSE(42), null);
+    assert.strictEqual(RobotdStateParser.PARSE([]), null);
+});
+
+test("empty object produces idle status with defaults", () => {
+    const status = RobotdStateParser.PARSE({});
+
+    assert.deepStrictEqual(status, {
+        battery: null,
+        charging: false,
+        onCharger: false,
+        status: "idle",
+        flag: "none",
+        error: null,
+        coveragePct: null,
+        pose: null,
+    });
+});
+
+test("battery is rounded and range-checked", () => {
+    assert.strictEqual(RobotdStateParser.PARSE({ battery_pct: 50.4 }).battery, 50);
+    assert.strictEqual(RobotdStateParser.PARSE({ battery_pct: 50.5 }).battery, 51);
+    assert.strictEqual(RobotdStateParser.PARSE({ battery_pct: 0 }).battery, 0);
+    assert.strictEqual(RobotdStateParser.PARSE({ battery_pct: 100 }).battery, 100);
+    assert.strictEqual(RobotdStateParser.PARSE({ battery_pct: 99.999 }).battery, 100);
+
+    assert.strictEqual(RobotdStateParser.PARSE({ battery_pct: null }).battery, null);
+    assert.strictEqual(RobotdStateParser.PARSE({ battery_pct: undefined }).battery, null);
+    assert.strictEqual(RobotdStateParser.PARSE({ battery_pct: NaN }).battery, null);
+    assert.strictEqual(RobotdStateParser.PARSE({ battery_pct: Infinity }).battery, null);
+    assert.strictEqual(RobotdStateParser.PARSE({ battery_pct: -1 }).battery, null);
+    assert.strictEqual(RobotdStateParser.PARSE({ battery_pct: 101 }).battery, null);
+    assert.strictEqual(RobotdStateParser.PARSE({ battery_pct: "50" }).battery, null);
+});
+
+test("charging and onCharger are strict booleans", () => {
+    const status = RobotdStateParser.PARSE({
+        charging: true,
+        on_charger: true,
+    });
+
+    assert.strictEqual(status.charging, true);
+    assert.strictEqual(status.onCharger, true);
+
+    const status2 = RobotdStateParser.PARSE({
+        charging: false,
+        on_charger: false,
+    });
+
+    assert.strictEqual(status2.charging, false);
+    assert.strictEqual(status2.onCharger, false);
+
+    const status3 = RobotdStateParser.PARSE({
+        charging: null,
+        on_charger: null,
+    });
+
+    assert.strictEqual(status3.charging, false);
+    assert.strictEqual(status3.onCharger, false);
+});
+
+test("clean error status", () => {
+    const status = RobotdStateParser.PARSE({
+        clean: {
+            state: "error",
+            error: "obstacle detected",
+        },
+    });
+
+    assert.strictEqual(status.status, "error");
+    assert.strictEqual(status.error, "obstacle detected");
+    assert.strictEqual(status.flag, "none");
+});
+
+test("clean error status with missing error", () => {
+    const status = RobotdStateParser.PARSE({
+        clean: {
+            state: "error",
+        },
+    });
+
+    assert.strictEqual(status.status, "error");
+    assert.strictEqual(status.error, "unknown error");
+});
+
+test("clean error status with null error", () => {
+    const status = RobotdStateParser.PARSE({
+        clean: {
+            state: "error",
+            error: null,
+        },
+    });
+
+    assert.strictEqual(status.status, "error");
+    assert.strictEqual(status.error, "unknown error");
+});
+
+test("paused status sets resumable flag", () => {
+    const status = RobotdStateParser.PARSE({
+        clean: {
+            state: "paused",
+            room: 3,
+        },
+    });
+
+    assert.strictEqual(status.status, "paused");
+    assert.strictEqual(status.flag, "resumable");
+});
+
+test("cleaning states produce cleaning status", () => {
+    for (const state of ["undock", "travel", "cover"]) {
+        const status = RobotdStateParser.PARSE({
+            clean: {
+                state: state,
+                room: 2,
+                coverage_pct: 42.5,
+            },
+        });
+
+        assert.strictEqual(status.status, "cleaning");
+        assert.strictEqual(status.flag, "segment");
+        assert.strictEqual(status.coveragePct, 42.5);
+    }
+});
+
+test("cleaning without room does not set segment flag", () => {
+    const status = RobotdStateParser.PARSE({
+        clean: {
+            state: "travel",
+            room: null,
+        },
+    });
+
+    assert.strictEqual(status.status, "cleaning");
+    assert.strictEqual(status.flag, "none");
+});
+
+test("returning states produce returning status", () => {
+    for (const state of ["return", "dock"]) {
+        const status = RobotdStateParser.PARSE({
+            clean: {
+                state: state,
+                room: 1,
+            },
+        });
+
+        assert.strictEqual(status.status, "returning");
+        assert.strictEqual(status.flag, "segment");
+    }
+});
+
+test("manual control from motion.drive", () => {
+    const status = RobotdStateParser.PARSE({
+        motion: {
+            drive: [10, -10],
+        },
+    });
+
+    assert.strictEqual(status.status, "manual_control");
+    assert.strictEqual(status.flag, "none");
+});
+
+test("manual control from empty motion.drive array", () => {
+    const status = RobotdStateParser.PARSE({
+        motion: {
+            drive: [],
+        },
+    });
+
+    assert.strictEqual(status.status, "manual_control");
+});
+
+test("manual control overrides docked clean state", () => {
+    const status = RobotdStateParser.PARSE({
+        clean: {
+            state: "docked",
+        },
+        motion: {
+            drive: [0, 0],
+        },
+    });
+
+    assert.strictEqual(status.status, "manual_control");
+});
+
+test("moving from motion.auto", () => {
+    const status = RobotdStateParser.PARSE({
+        motion: {
+            auto: "undock",
+        },
+    });
+
+    assert.strictEqual(status.status, "moving");
+    assert.strictEqual(status.flag, "none");
+});
+
+test("empty motion.auto does not produce moving", () => {
+    const status = RobotdStateParser.PARSE({
+        motion: {
+            auto: "",
+        },
+    });
+
+    assert.strictEqual(status.status, "idle");
+});
+
+test("motion.auto null does not produce moving", () => {
+    const status = RobotdStateParser.PARSE({
+        motion: {
+            auto: null,
+        },
+    });
+
+    assert.strictEqual(status.status, "idle");
+});
+
+test("docked status from clean.state service", () => {
+    const status = RobotdStateParser.PARSE({
+        clean: {
+            state: "service",
+        },
+    });
+
+    assert.strictEqual(status.status, "docked");
+    assert.strictEqual(status.flag, "none");
+});
+
+test("docked status from clean.state docked", () => {
+    const status = RobotdStateParser.PARSE({
+        clean: {
+            state: "docked",
+        },
+    });
+
+    assert.strictEqual(status.status, "docked");
+    assert.strictEqual(status.flag, "none");
+});
+
+test("docked status from on_charger true", () => {
+    const status = RobotdStateParser.PARSE({
+        on_charger: true,
+    });
+
+    assert.strictEqual(status.status, "docked");
+    assert.strictEqual(status.flag, "none");
+});
+
+test("idle status when no matching rule", () => {
+    const status = RobotdStateParser.PARSE({
+        clean: {
+            state: "idle",
+        },
+    });
+
+    assert.strictEqual(status.status, "idle");
+    assert.strictEqual(status.flag, "none");
+});
+
+test("coveragePct is parsed when finite", () => {
+    const status = RobotdStateParser.PARSE({
+        clean: {
+            state: "travel",
+            coverage_pct: 73.2,
+        },
+    });
+
+    assert.strictEqual(status.coveragePct, 73.2);
+});
+
+test("coveragePct is null when missing or non-finite", () => {
+    assert.strictEqual(
+        RobotdStateParser.PARSE({
+            clean: {
+                state: "travel",
+            },
+        }).coveragePct,
+        null
+    );
+
+    assert.strictEqual(
+        RobotdStateParser.PARSE({
+            clean: {
+                state: "travel",
+                coverage_pct: NaN,
+            },
+        }).coveragePct,
+        null
+    );
+
+    assert.strictEqual(
+        RobotdStateParser.PARSE({
+            clean: {
+                state: "travel",
+                coverage_pct: Infinity,
+            },
+        }).coveragePct,
+        null
+    );
+});
+
+test("pose is parsed when x, y, th are finite", () => {
+    const status = RobotdStateParser.PARSE({
+        pose: {
+            x: 100,
+            y: 200,
+            th: 1.5,
+            age_ms: 123,
+            matched: true,
+        },
+    });
+
+    assert.deepStrictEqual(status.pose, {
+        x: 100,
+        y: 200,
+        th: 1.5,
+    });
+});
+
+test("pose is null when any coordinate is missing or non-finite", () => {
+    assert.strictEqual(
+        RobotdStateParser.PARSE({
+            pose: {
+                x: 100,
+                y: 200,
+            },
+        }).pose,
+        null
+    );
+
+    assert.strictEqual(
+        RobotdStateParser.PARSE({
+            pose: {
+                x: 100,
+                y: 200,
+                th: NaN,
+            },
+        }).pose,
+        null
+    );
+
+    assert.strictEqual(
+        RobotdStateParser.PARSE({
+            pose: null,
+        }).pose,
+        null
+    );
+});
+
+test("unknown fields are ignored", () => {
+    const status = RobotdStateParser.PARSE({
+        battery_pct: 80,
+        clean: {
+            state: "travel",
+            room: 4,
+            coverage_pct: 10,
+            reason: "unknown",
+        },
+        unknown: "ignored",
+    });
+
+    assert.strictEqual(status.status, "cleaning");
+    assert.strictEqual(status.flag, "segment");
+    assert.strictEqual(status.battery, 80);
+});
