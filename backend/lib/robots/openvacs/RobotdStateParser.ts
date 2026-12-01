@@ -14,6 +14,11 @@ interface RobotdStatus {
         | "moving"
         | "manual_control";
     flag: "none" | "segment" | "resumable";
+    /**
+     * the station action robotd docked for mid-clean ("recharge", "bin full", ...), null when
+     * none: the clean carries on by itself once it is done
+     */
+    service: string | null;
     /** robotd's raw error or hazard string */
     error: string | null;
     /** the same, typed for a ValetudoRobotError (see RobotdErrorMapper) */
@@ -100,7 +105,14 @@ class RobotdStateParser {
             : null;
         const hazardStops = hazard !== null && (status === "paused" || status === "idle");
 
-        if (status === "paused") {
+        // A service trip (a recharge, a bin) docks mid-clean and carries on afterwards: docked
+        // but resumable, as Valetudo shows a Roborock charging mid-clean.
+        const service = cleanState === "service" && typeof clean.service === "string" &&
+            clean.service.length > 0
+            ? clean.service
+            : null;
+
+        if (status === "paused" || (status === "docked" && cleanState === "service")) {
             flag = "resumable";
         } else if (
             (status === "cleaning" || status === "returning") &&
@@ -147,6 +159,7 @@ class RobotdStateParser {
             onCharger,
             status,
             flag,
+            service,
             error,
             errorDetails,
             coveragePct,

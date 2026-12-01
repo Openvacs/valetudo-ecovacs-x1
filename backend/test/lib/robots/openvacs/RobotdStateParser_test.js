@@ -19,6 +19,7 @@ test("empty object produces idle status with defaults", () => {
         onCharger: false,
         status: "idle",
         flag: "none",
+        service: null,
         error: null,
         errorDetails: null,
         coveragePct: null,
@@ -233,7 +234,7 @@ test("docked status from clean.state service", () => {
     });
 
     assert.strictEqual(status.status, "docked");
-    assert.strictEqual(status.flag, "none");
+    assert.strictEqual(status.flag, "resumable");
 });
 
 test("docked status from clean.state docked", () => {
@@ -447,4 +448,31 @@ test("empty or non-string hazard is ignored", () => {
         assert.strictEqual(status.status, "paused");
         assert.strictEqual(status.errorDetails, null);
     }
+});
+
+test("a service trip is docked but resumable, with its reason", () => {
+    const status = RobotdStateParser.PARSE({
+        charging: true,
+        clean: { state: "service", service: "recharge", room: 2 },
+    });
+
+    assert.strictEqual(status.status, "docked");
+    assert.strictEqual(status.flag, "resumable");
+    assert.strictEqual(status.service, "recharge");
+});
+
+test("a service trip without a reason is still resumable", () => {
+    const status = RobotdStateParser.PARSE({ clean: { state: "service", service: null } });
+
+    assert.strictEqual(status.status, "docked");
+    assert.strictEqual(status.flag, "resumable");
+    assert.strictEqual(status.service, null);
+});
+
+test("a plain dock is not resumable and has no service", () => {
+    const status = RobotdStateParser.PARSE({ clean: { state: "docked", service: "recharge" } });
+
+    assert.strictEqual(status.status, "docked");
+    assert.strictEqual(status.flag, "none");
+    assert.strictEqual(status.service, null);
 });

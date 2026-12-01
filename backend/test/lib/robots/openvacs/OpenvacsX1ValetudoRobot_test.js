@@ -195,6 +195,17 @@ describe("OpenvacsX1ValetudoRobot", () => {
         assert.deepStrictEqual(sent, ["clear", "clean all", "clear", "resume", "stop", "pause", "clear", "home"]);
     });
 
+    it("docked mid-clean for a recharge: start explains, stop ends the clean", async () => {
+        const { robot, sent } = makeRobot();
+        const ctl = robot.capabilities.BasicControlCapability;
+        robot.parseAndUpdateState({ clean: { state: "service", service: "recharge" } });
+        assert.strictEqual(statusAttr(robot).value, "docked");
+        assert.strictEqual(statusAttr(robot).flag, "resumable");
+        await assert.rejects(ctl.start(), /carries on by itself/);
+        await ctl.stop();
+        assert.deepStrictEqual(sent, ["home"]);
+    });
+
     it("surfaces a refused command", async () => {
         const { robot } = makeRobot();
         robot.client.command = async (line) => {
