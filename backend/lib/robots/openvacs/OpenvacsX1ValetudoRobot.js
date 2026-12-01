@@ -142,6 +142,8 @@ class OpenvacsX1ValetudoRobot extends ValetudoRobot {
         this.state.upsertFirstMatchingAttribute(new stateAttrs.StatusStateAttribute({
             value: status.status,
             flag: status.flag,
+            // Why a clean is docked mid-way (e.g. "recharge"), so the UI can say it will carry on
+            metaData: status.service === null ? undefined : { service: status.service },
             error: status.errorDetails === null ? undefined : new entities.core.ValetudoRobotError({
                 severity: {
                     kind: status.errorDetails.kind,

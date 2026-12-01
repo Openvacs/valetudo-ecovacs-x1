@@ -206,6 +206,14 @@ describe("OpenvacsX1ValetudoRobot", () => {
         assert.deepStrictEqual(sent, ["home"]);
     });
 
+    it("tells the UI why a clean is docked mid-way, and only then", () => {
+        const { robot } = makeRobot();
+        robot.parseAndUpdateState({ clean: { state: "service", service: "recharge" } });
+        assert.deepStrictEqual(statusAttr(robot).metaData, { service: "recharge" });
+        robot.parseAndUpdateState({ on_charger: true, clean: { state: "idle" } });
+        assert.deepStrictEqual(statusAttr(robot).metaData, {});
+    });
+
     it("surfaces a refused command", async () => {
         const { robot } = makeRobot();
         robot.client.command = async (line) => {

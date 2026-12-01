@@ -49,6 +49,15 @@ const RobotStatus = (): React.ReactElement => {
             return null;
         }
 
+        const service = status.metaData?.service;
+        if (status.value === "docked" && status.flag === "resumable" && service !== undefined) {
+            return (
+                <Typography variant="overline">
+                    {service === "recharge" ? "Recharging" : `Docked (${service})`}, will carry on
+                </Typography>
+            );
+        }
+
         return (
             <Typography variant="overline">
                 {status.value}

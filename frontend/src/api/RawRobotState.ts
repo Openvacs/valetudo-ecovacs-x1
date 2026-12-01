@@ -21,7 +21,8 @@ export enum RobotAttributeClass {
 
 export interface StatusState {
     __class: RobotAttributeClass.StatusState;
-    metaData: Record<string, never>;
+    // service: why a clean is docked mid-way (e.g. "recharge"); it carries on by itself
+    metaData: { service?: string };
     value:
         | "error"
         | "docked"
