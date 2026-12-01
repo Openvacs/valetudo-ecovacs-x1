@@ -179,6 +179,30 @@ describe("OpenvacsX1ValetudoRobot", () => {
         assert.deepStrictEqual(sent, ["clear", "clean all"]);
     });
 
+    it("locates by sending locate alone, never a clear or a motion", async () => {
+        const { robot, sent } = makeRobot();
+        await robot.capabilities.LocateCapability.locate();
+        assert.deepStrictEqual(sent, ["locate"]);
+        robot.client.command = async (line) => {
+            throw new Error(`robotd: ${line}: voice off (no prompts installed)`);
+        };
+        await assert.rejects(robot.capabilities.LocateCapability.locate(), /voice off/);
+    });
+
+    it("reports the clean's time and area as current statistics", async () => {
+        const { robot } = makeRobot();
+        const stats = robot.capabilities.CurrentStatisticsCapability;
+        assert.deepStrictEqual(await stats.getStatistics(), []);
+        robot.parseAndUpdateState({ clean: { state: "cover", time_s: 754, area_m2: 12.34 } });
+        const points = await stats.getStatistics();
+        assert.deepStrictEqual(points.map(p => {
+            return [p.type, p.value];
+        }), [["time", 754], ["area", 123400]]);
+        robot.parseAndUpdateState({ clean: { state: "docked" } }); // an older robotd: no fields
+        assert.deepStrictEqual(await stats.getStatistics(), []);
+        assert.deepStrictEqual(stats.getProperties().availableStatistics, ["time", "area"]);
+    });
+
     it("builds the map from the live PGM with dock and robot", async () => {
         const mapPath = path.join(dir, "live.pgm");
         fs.writeFileSync(mapPath, pgmBuffer());

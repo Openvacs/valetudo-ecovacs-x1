@@ -21,6 +21,8 @@ test("empty object produces idle status with defaults", () => {
         flag: "none",
         error: null,
         coveragePct: null,
+        areaM2: null,
+        timeS: null,
         pose: null,
     });
 });
@@ -304,6 +306,21 @@ test("coveragePct is null when missing or non-finite", () => {
         }).coveragePct,
         null
     );
+});
+
+test("areaM2 and timeS are parsed when finite and not negative", () => {
+    const status = RobotdStateParser.PARSE({
+        clean: { state: "cover", area_m2: 12.34, time_s: 600 },
+    });
+    assert.strictEqual(status.areaM2, 12.34);
+    assert.strictEqual(status.timeS, 600);
+
+    for (const bad of [undefined, null, "5", NaN, Infinity, -1]) {
+        const s = RobotdStateParser.PARSE({ clean: { state: "cover", area_m2: bad, time_s: bad } });
+        assert.strictEqual(s.areaM2, null);
+        assert.strictEqual(s.timeS, null);
+    }
+    assert.strictEqual(RobotdStateParser.PARSE({ area_m2: 3, time_s: 3 }).areaM2, null);
 });
 
 test("pose is parsed when x, y, th are finite", () => {

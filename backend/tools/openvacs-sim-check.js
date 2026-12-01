@@ -10,7 +10,7 @@
  * SIM_TCP in sim-e2e.sh). DIR holds live.pgm and rooms.pgm. ROOM (default 1) is cleaned for
  * SECS (default 240), then the robot is sent home.
  * --check makes it a regression check: the robot must start on the dock with room segments,
- * be seen cleaning, and be back on the dock charging within DOCK_SECS (default 300) of `home`;
+ * be seen cleaning with a cleaned time and area, and be back on the dock charging within DOCK_SECS (default 300) of `home`;
  * it prints PASS or the failed stage and exits 0 or 1.
  */
 const net = require("node:net");
@@ -85,10 +85,12 @@ async function main() {
     const poll = async () => {
         await robot.pollState();
         await robot.executeMapPoll();
+        stats = await robot.capabilities.CurrentStatisticsCapability.getStatistics();
         if (check && status()?.error) {
             fail("error", status().error.message);
         }
     };
+    let stats = [];
     const show = (label) => {
         const st = robot.state.getFirstMatchingAttributeByConstructor(attrs.StatusStateAttribute);
         const bat = robot.state.getFirstMatchingAttributeByConstructor(attrs.BatteryStateAttribute);
@@ -104,6 +106,9 @@ async function main() {
             status: st && `${st.value}${st.flag && st.flag !== "none" ? "/" + st.flag : ""}`,
             error: st?.error?.message,
             battery: bat && `${bat.level}% ${bat.flag}`,
+            stats: stats.map(p => {
+                return `${p.type}=${p.value}`;
+            }).join(" "),
             segments: segs.map(s => {
                 return `${s.metaData.segmentId}:${s.metaData.area}`;
             }).join(" "),
@@ -140,6 +145,13 @@ async function main() {
     }
     if (check && !cleaned) {
         fail("clean", `never cleaning in ${secs} s`);
+    }
+    if (check && !["time", "area"].every(t => {
+        return stats.some(p => {
+            return p.type === t && p.value > 0;
+        });
+    })) {
+        fail("stats", `no cleaned time and area: ${JSON.stringify(stats)}`);
     }
     await robot.capabilities.BasicControlCapability.home().catch(e => {
         if (check) {

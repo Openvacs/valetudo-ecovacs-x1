@@ -14,6 +14,10 @@ interface RobotdStatus {
     flag: "none" | "segment" | "resumable";
     error: string | null;
     coveragePct: number | null;
+    /** floor swept this clean, m² */
+    areaM2: number | null;
+    /** time spent moving this clean, s */
+    timeS: number | null;
     pose: { x: number; y: number; th: number } | null;
 }
 
@@ -94,6 +98,12 @@ class RobotdStateParser {
             ? clean.coverage_pct
             : null;
 
+        const nonNegative = (v: unknown): number | null => {
+            return clean && isFiniteNumber(v) && (v as number) >= 0 ? (v as number) : null;
+        };
+        const areaM2 = nonNegative(clean?.area_m2);
+        const timeS = nonNegative(clean?.time_s);
+
         const parsedPose = pose &&
             isFiniteNumber(pose.x) &&
             isFiniteNumber(pose.y) &&
@@ -109,6 +119,8 @@ class RobotdStateParser {
             flag,
             error,
             coveragePct,
+            areaM2,
+            timeS,
             pose: parsedPose,
         };
     }

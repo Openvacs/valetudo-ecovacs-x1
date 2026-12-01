@@ -49,12 +49,14 @@ class OpenvacsX1ValetudoRobot extends ValetudoRobot {
 
         this.client = new RobotdClient({ socketPath: this.socketPath });
 
-        /** @type {{pose: {x: number, y: number, th: number} | null} | null} last parsed robotd status */
+        /** @type {{pose: {x: number, y: number, th: number} | null, timeS: number | null, areaM2: number | null} | null} last parsed robotd status */
         this.lastStatus = null;
         this.statePollInterval = undefined;
 
         this.registerCapability(new capabilities.OpenvacsBasicControlCapability({ robot: this }));
         this.registerCapability(new capabilities.OpenvacsMapSegmentationCapability({ robot: this }));
+        this.registerCapability(new capabilities.OpenvacsLocateCapability({ robot: this }));
+        this.registerCapability(new capabilities.OpenvacsCurrentStatisticsCapability({ robot: this }));
     }
 
     getManufacturer() {
