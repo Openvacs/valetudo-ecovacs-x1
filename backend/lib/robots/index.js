@@ -2,6 +2,7 @@ const dreame = require("./dreame");
 const ecovacs = require("./ecovacs");
 const midea = require("./midea");
 const mock = require("./mock");
+const openvacs = require("./openvacs");
 const roborock = require("./roborock");
 const viomi = require("./viomi");
 
@@ -11,5 +12,6 @@ module.exports = Object.assign({},
     dreame,
     midea,
     mock,
-    ecovacs
+    ecovacs,
+    openvacs
 );

@@ -1,0 +1,228 @@
+const assert = require("node:assert");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { describe, it, before, after } = require("node:test");
+
+const entities = require("../../../../lib/entities");
+const OpenvacsX1ValetudoRobot = require("../../../../lib/robots/openvacs/OpenvacsX1ValetudoRobot");
+const robots = require("../../../../lib/robots");
+const { MapLayer, PointMapEntity } = require("../../../../lib/entities/map");
+
+const stateAttrs = entities.state.attributes;
+
+function makeRobot(implementationSpecificConfig = {}) {
+    const raised = [];
+    const robot = new OpenvacsX1ValetudoRobot({
+        config: {
+            get: (key) => {
+                return key === "robot" ? { implementationSpecificConfig: implementationSpecificConfig } : undefined;
+            }
+        },
+        valetudoEventStore: { raise: (e) => {
+            raised.push(e);
+        } }
+    });
+    const sent = [];
+    robot.client = {
+        get: async () => {
+            return robot.fakeState;
+        },
+        command: async (line) => {
+            sent.push(line);
+        }
+    };
+    return { robot: robot, sent: sent, raised: raised };
+}
+
+// 4x4 cells of 25 mm (=> 2x2 Valetudo pixels of 5 cm), origin at (-50, -50) mm so the
+// dock (world 0,0) sits at the centre. Top row is the highest world y.
+function pgmBuffer() {
+    const header = Buffer.from("P5\n# origin_mm -50 -50\n4 4\n255\n", "ascii");
+    const data = Buffer.from([
+        0, 0, 254, 254,
+        0, 0, 254, 254,
+        205, 205, 254, 254,
+        205, 205, 254, 254
+    ]);
+    return Buffer.concat([header, data]);
+}
+
+function statusAttr(robot) {
+    return robot.state.getFirstMatchingAttributeByConstructor(stateAttrs.StatusStateAttribute);
+}
+
+function batteryAttr(robot) {
+    return robot.state.getFirstMatchingAttributeByConstructor(stateAttrs.BatteryStateAttribute);
+}
+
+describe("OpenvacsX1ValetudoRobot", () => {
+    let dir;
+
+    before(() => {
+        dir = fs.mkdtempSync(path.join(os.tmpdir(), "openvacs-test-"));
+    });
+
+    after(() => {
+        fs.rmSync(dir, { recursive: true, force: true });
+    });
+
+    it("is registered and never auto-detected", () => {
+        assert.strictEqual(robots.OpenvacsX1ValetudoRobot, OpenvacsX1ValetudoRobot);
+        assert.strictEqual(OpenvacsX1ValetudoRobot.IMPLEMENTATION_AUTO_DETECTION_HANDLER(), false);
+    });
+
+    it("uses default paths and honours implementationSpecificConfig", () => {
+        const a = makeRobot().robot;
+        assert.strictEqual(a.socketPath, "/run/robotd.sock");
+        assert.strictEqual(a.mapPath, "/tmp/live.pgm");
+        const b = makeRobot({ socketPath: "/tmp/r.sock", mapPath: "/tmp/m.pgm", cellMm: 50 }).robot;
+        assert.strictEqual(b.socketPath, "/tmp/r.sock");
+        assert.strictEqual(b.mapPath, "/tmp/m.pgm");
+        assert.strictEqual(b.cellMm, 50);
+    });
+
+    it("falls back to the default state poll interval for bad values", () => {
+        assert.strictEqual(makeRobot({ statePollIntervalMs: 0 }).robot.statePollIntervalMs, 2000);
+        assert.strictEqual(makeRobot({ statePollIntervalMs: "fast" }).robot.statePollIntervalMs, 2000);
+        assert.strictEqual(makeRobot({ statePollIntervalMs: 5000 }).robot.statePollIntervalMs, 5000);
+    });
+
+    it("registers basic control", () => {
+        const { robot } = makeRobot();
+        assert.ok(robot.hasCapability("BasicControlCapability"));
+    });
+
+    it("maps a docked, charging state to status and battery attributes", async () => {
+        const { robot } = makeRobot();
+        let updates = 0;
+        robot.onStateAttributesUpdated(() => {
+            updates++;
+        });
+        robot.fakeState = { battery_pct: 63, on_charger: true, charging: true, clean: { state: "docked" } };
+        await robot.pollState();
+        assert.strictEqual(statusAttr(robot).value, "docked");
+        assert.strictEqual(batteryAttr(robot).level, 63);
+        assert.strictEqual(batteryAttr(robot).flag, stateAttrs.BatteryStateAttribute.FLAG.CHARGING);
+        assert.strictEqual(updates, 1);
+    });
+
+    it("reports charged when full on the dock and discharging off it", () => {
+        const { robot } = makeRobot();
+        robot.parseAndUpdateState({ battery_pct: 100, on_charger: true, charging: false });
+        assert.strictEqual(batteryAttr(robot).flag, stateAttrs.BatteryStateAttribute.FLAG.CHARGED);
+        robot.parseAndUpdateState({ battery_pct: 100, on_charger: false, charging: false });
+        assert.strictEqual(batteryAttr(robot).flag, stateAttrs.BatteryStateAttribute.FLAG.DISCHARGING);
+    });
+
+    it("keeps the last battery level when robotd reports none", () => {
+        const { robot } = makeRobot();
+        robot.parseAndUpdateState({ battery_pct: 40 });
+        robot.parseAndUpdateState({ battery_pct: null, clean: { state: "idle" } });
+        assert.strictEqual(batteryAttr(robot).level, 40);
+    });
+
+    it("carries the segment flag and the error message", () => {
+        const { robot } = makeRobot();
+        robot.parseAndUpdateState({ clean: { state: "cover", room: 2 } });
+        assert.strictEqual(statusAttr(robot).value, "cleaning");
+        assert.strictEqual(statusAttr(robot).flag, "segment");
+        robot.parseAndUpdateState({ clean: { state: "error", error: "stuck" } });
+        assert.strictEqual(statusAttr(robot).value, "error");
+        assert.strictEqual(statusAttr(robot).error.message, "stuck");
+    });
+
+    it("ignores a state that is not an object", () => {
+        const { robot } = makeRobot();
+        robot.parseAndUpdateState({ clean: { state: "docked" } });
+        robot.parseAndUpdateState("garbage");
+        assert.strictEqual(statusAttr(robot).value, "docked");
+    });
+
+    it("propagates robotd errors from pollState", async () => {
+        const { robot } = makeRobot();
+        robot.client.get = async () => {
+            throw new Error("robotd: closed without a reply");
+        };
+        await assert.rejects(robot.pollState(), /closed without a reply/);
+    });
+
+    it("starts, resumes when paused, stops, pauses and homes", async () => {
+        const { robot, sent } = makeRobot();
+        const ctl = robot.capabilities.BasicControlCapability;
+        robot.parseAndUpdateState({ clean: { state: "docked" } });
+        await ctl.start();
+        robot.parseAndUpdateState({ clean: { state: "paused" } });
+        await ctl.start();
+        await ctl.stop();
+        await ctl.pause();
+        await ctl.home();
+        assert.deepStrictEqual(sent, ["clean all", "resume", "stop", "pause", "home"]);
+    });
+
+    it("surfaces a refused command", async () => {
+        const { robot } = makeRobot();
+        robot.client.command = async (line) => {
+            throw new Error(`robotd: ${line}: not cleaning`);
+        };
+        await assert.rejects(robot.capabilities.BasicControlCapability.pause(), /pause: not cleaning/);
+    });
+
+    it("builds the map from the live PGM with dock and robot", async () => {
+        const mapPath = path.join(dir, "live.pgm");
+        fs.writeFileSync(mapPath, pgmBuffer());
+        const { robot } = makeRobot({ mapPath: mapPath });
+        let mapUpdates = 0;
+        robot.onMapUpdated(() => {
+            mapUpdates++;
+        });
+        // Robot 50 mm right of and 50 mm above the dock, facing world +y (screen up).
+        robot.parseAndUpdateState({ pose: { x: 50, y: 50, th: Math.PI / 2 } });
+
+        const map = await robot.executeMapPoll();
+        assert.strictEqual(robot.state.map, map);
+        assert.strictEqual(mapUpdates, 1);
+        assert.strictEqual(map.pixelSize, 5);
+        assert.deepStrictEqual(map.size, { x: 10, y: 10 });
+
+        const wall = map.layers.find(l => {
+            return l.type === MapLayer.TYPE.WALL;
+        });
+        const floor = map.layers.find(l => {
+            return l.type === MapLayer.TYPE.FLOOR;
+        });
+        assert.deepStrictEqual(wall.compressedPixels, [0, 0, 1]);
+        assert.deepStrictEqual(floor.compressedPixels, [1, 0, 1, 1, 1, 1]);
+
+        const charger = map.entities.find(e => {
+            return e.type === PointMapEntity.TYPE.CHARGER_LOCATION;
+        });
+        const bot = map.entities.find(e => {
+            return e.type === PointMapEntity.TYPE.ROBOT_POSITION;
+        });
+        assert.deepStrictEqual(charger.points, [5, 5]);
+        assert.deepStrictEqual(bot.points, [10, 0]);
+        assert.strictEqual(bot.metaData.angle, 0);
+    });
+
+    it("omits the robot when there is no pose", () => {
+        const { PARSE } = require("../../../../lib/robots/openvacs/RobotdPgm.ts");
+        const map = OpenvacsX1ValetudoRobot.BUILD_MAP(PARSE(pgmBuffer()), null, 25);
+        assert.deepStrictEqual(map.entities.map(e => {
+            return e.type;
+        }), [PointMapEntity.TYPE.CHARGER_LOCATION]);
+    });
+
+    it("rejects a missing map file so pollMap backs off", async () => {
+        const { robot } = makeRobot({ mapPath: path.join(dir, "nope.pgm") });
+        await assert.rejects(robot.executeMapPoll(), /ENOENT/);
+    });
+
+    it("converts headings to Valetudo angles", () => {
+        const a = OpenvacsX1ValetudoRobot.HEADING_TO_ANGLE;
+        assert.strictEqual(a(Math.PI / 2), 0);    // world +y: screen up
+        assert.strictEqual(a(0), 90);             // world +x: screen right
+        assert.strictEqual(a(-Math.PI / 2), 180); // world -y: screen down
+        assert.strictEqual(a(Math.PI), 270);      // world -x: screen left
+    });
+});
