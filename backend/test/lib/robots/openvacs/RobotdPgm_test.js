@@ -160,3 +160,55 @@ test("fractional resMm picks k from the float remainder", () => {
     assert.throws(() => RobotdPgm.TO_LAYERS(pgm, 0.3), /no k/);
     assert.throws(() => RobotdPgm.TO_LAYERS(pgm, 0), /positive/);
 });
+
+// Live map: 4x4 cells of 25 mm at origin 0,0 => 2x2 pixels of 50 mm; bottom-left pixel is wall.
+function liveLayers() {
+    return RobotdPgm.TO_LAYERS(RobotdPgm.PARSE(makePgm(0, 0, 4, 4, [
+        254, 254, 254, 254,
+        254, 254, 254, 254,
+        0, 0, 254, 254,
+        0, 0, 254, 254
+    ])), 25);
+}
+
+test("splits floor into rooms by majority, through world mm", () => {
+    // Rooms grid shifted one cell right: its last column falls off the live map.
+    const rooms = RobotdPgm.PARSE(makePgm(25, 0, 4, 4, [
+        1, 2, 2, 2,
+        1, 1, 2, 2,
+        1, 0, 0, 0,
+        0, 0, 0, 0
+    ]));
+
+    const split = RobotdPgm.SPLIT_ROOMS(liveLayers(), rooms, 25);
+
+    // Pixel (0,0): two votes for room 1. Pixel (1,0): three for 2, one for 1.
+    // Pixel (0,1) is wall: its room-1 vote is dropped. Pixel (1,1): no votes, stays floor.
+    assert.deepStrictEqual(split.segments, [
+        { id: 1, pixels: [0, 0] },
+        { id: 2, pixels: [1, 0] }
+    ]);
+    assert.deepStrictEqual(split.floor, [1, 1]);
+});
+
+test("breaks room ties to the lower id and ignores non-room values", () => {
+    const rooms = RobotdPgm.PARSE(makePgm(0, 50, 2, 2, [
+        7, 3,
+        254, 255
+    ]));
+
+    const split = RobotdPgm.SPLIT_ROOMS(liveLayers(), rooms, 25);
+
+    assert.deepStrictEqual(split.segments, [{ id: 3, pixels: [0, 0] }]);
+    assert.deepStrictEqual(split.floor, [1, 0, 1, 1]);
+});
+
+test("leaves the floor whole when no room lands on it", () => {
+    const rooms = RobotdPgm.PARSE(makePgm(5000, 5000, 1, 1, [4]));
+    const layers = liveLayers();
+
+    const split = RobotdPgm.SPLIT_ROOMS(layers, rooms, 25);
+
+    assert.deepStrictEqual(split.segments, []);
+    assert.deepStrictEqual(split.floor, layers.floor);
+});

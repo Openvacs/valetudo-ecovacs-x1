@@ -225,4 +225,86 @@ describe("OpenvacsX1ValetudoRobot", () => {
         assert.strictEqual(a(-Math.PI / 2), 180); // world -y: screen down
         assert.strictEqual(a(Math.PI), 270);      // world -x: screen left
     });
+
+    // Room ids on the live map's grid: the right column's top half is room 2, its bottom
+    // half room 3; room 5 sits only on wall and unknown, so it gets no segment.
+    function roomsBuffer() {
+        const header = Buffer.from("P5\n# origin_mm -50 -50\n4 4\n255\n", "ascii");
+        return Buffer.concat([header, Buffer.from([
+            5, 5, 2, 2,
+            5, 5, 2, 2,
+            5, 0, 3, 3,
+            0, 0, 3, 3
+        ])]);
+    }
+
+    function layersOf(map, type) {
+        return map.layers.filter(l => {
+            return l.type === type;
+        });
+    }
+
+    it("defaults the rooms path and registers map segmentation", () => {
+        const { robot } = makeRobot();
+        assert.strictEqual(robot.roomsPath, "/tmp/rooms.pgm");
+        assert.strictEqual(makeRobot({ roomsPath: "/tmp/r.pgm" }).robot.roomsPath, "/tmp/r.pgm");
+        assert.ok(robot.hasCapability("MapSegmentationCapability"));
+    });
+
+    it("splits the floor into segments from the rooms file", async () => {
+        const mapPath = path.join(dir, "live-seg.pgm");
+        const roomsPath = path.join(dir, "rooms.pgm");
+        fs.writeFileSync(mapPath, pgmBuffer());
+        fs.writeFileSync(roomsPath, roomsBuffer());
+        const { robot } = makeRobot({ mapPath: mapPath, roomsPath: roomsPath });
+
+        const map = await robot.executeMapPoll();
+
+        assert.deepStrictEqual(layersOf(map, MapLayer.TYPE.FLOOR), []);
+        const segments = layersOf(map, MapLayer.TYPE.SEGMENT);
+        assert.deepStrictEqual(segments.map(s => {
+            return [s.metaData.segmentId, s.metaData.name, s.compressedPixels];
+        }), [
+            ["2", "Room 2", [1, 0, 1]],
+            ["3", "Room 3", [1, 1, 1]]
+        ]);
+        assert.deepStrictEqual(map.getSegments().map(s => {
+            return s.id;
+        }), ["2", "3"]);
+    });
+
+    it("has no segments when the rooms file is missing or bad", async () => {
+        const mapPath = path.join(dir, "live-noseg.pgm");
+        const badPath = path.join(dir, "bad-rooms.pgm");
+        fs.writeFileSync(mapPath, pgmBuffer());
+        fs.writeFileSync(badPath, Buffer.from("not a pgm"));
+
+        for (const roomsPath of [path.join(dir, "none.pgm"), badPath]) {
+            const { robot } = makeRobot({ mapPath: mapPath, roomsPath: roomsPath });
+            const map = await robot.executeMapPoll();
+            assert.deepStrictEqual(layersOf(map, MapLayer.TYPE.SEGMENT), []);
+            assert.deepStrictEqual(layersOf(map, MapLayer.TYPE.FLOOR)[0].compressedPixels, [1, 0, 1, 1, 1, 1]);
+        }
+    });
+
+    it("cleans one room or several through robotd", async () => {
+        const { robot, sent } = makeRobot();
+        const seg = robot.capabilities.MapSegmentationCapability;
+        await seg.executeSegmentAction([{ id: "2" }]);
+        await seg.executeSegmentAction([{ id: "3" }, { id: "2" }, { id: "3" }]);
+        await seg.executeSegmentAction([{ id: "200" }]);
+        assert.deepStrictEqual(sent, ["clean room 2", "clean rooms 3,2", "clean room 200"]);
+        assert.deepStrictEqual(seg.getProperties(), { iterationCount: { min: 1, max: 1 }, customOrderSupport: false });
+    });
+
+    it("rejects bad segment ids without sending anything", async () => {
+        const { robot, sent } = makeRobot();
+        const seg = robot.capabilities.MapSegmentationCapability;
+        for (const id of ["0", "254", "x", "2.5", "-1"]) {
+            await assert.rejects(seg.executeSegmentAction([{ id: "2" }, { id: id }]), /Invalid segment id/);
+        }
+        await assert.rejects(seg.executeSegmentAction([]), /No segments to clean/);
+        await assert.rejects(seg.executeSegmentAction([{ id: "2" }, { id: "64" }]), /Room 64 can only be cleaned on its own/);
+        assert.deepStrictEqual(sent, []);
+    });
 });

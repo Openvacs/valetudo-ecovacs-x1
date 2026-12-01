@@ -16,6 +16,11 @@ interface Layers {
     pxMm: number;
 }
 
+interface Segments {
+    floor: number[];
+    segments: Array<{ id: number; pixels: number[] }>;
+}
+
 class RobotdPgm {
     static PARSE(buf: Uint8Array): Pgm {
         if (!buf || buf.length < 4) {
@@ -171,6 +176,82 @@ class RobotdPgm {
             topMm: pgm.originMm.y + pgm.height * resMm,
             pxMm,
         };
+    }
+
+    /**
+     * Split the live map's floor into rooms. `rooms` is robotd's --rooms-out PGM (each cell its
+     * room id 1..253, else 0) on the saved map's grid of `resMm` cells; its cells are placed
+     * through world mm, so the two maps may differ in origin and size. A live floor pixel joins
+     * the room most of its rooms cells name; floor no room covers stays floor. Rooms cells off
+     * the live map, or on its walls or unknown, are dropped.
+     */
+    static SPLIT_ROOMS(layers: Layers, rooms: Pgm, resMm: number = 25): Segments {
+        const votes = new Map<number, Map<number, number>>();
+        const top = rooms.originMm.y + rooms.height * resMm;
+
+        for (let r = 0; r < rooms.height; r++) {
+            for (let c = 0; c < rooms.width; c++) {
+                const id = rooms.data[r * rooms.width + c];
+                if (id === 0 || id > 253) {
+                    continue;
+                }
+
+                const [fx, fy] = RobotdPgm.WORLD_TO_PX(
+                    layers,
+                    rooms.originMm.x + (c + 0.5) * resMm,
+                    top - (r + 0.5) * resMm
+                );
+                const px = Math.floor(fx);
+                const py = Math.floor(fy);
+                if (px < 0 || py < 0 || px >= layers.widthPx || py >= layers.heightPx) {
+                    continue;
+                }
+
+                const key = py * layers.widthPx + px;
+                let counts = votes.get(key);
+                if (counts === undefined) {
+                    counts = new Map();
+                    votes.set(key, counts);
+                }
+                counts.set(id, (counts.get(id) ?? 0) + 1);
+            }
+        }
+
+        const floor: number[] = [];
+        const byId = new Map<number, number[]>();
+
+        for (let i = 0; i < layers.floor.length; i += 2) {
+            const px = layers.floor[i];
+            const py = layers.floor[i + 1];
+            const counts = votes.get(py * layers.widthPx + px);
+
+            if (counts === undefined) {
+                floor.push(px, py);
+                continue;
+            }
+
+            let best = 0;
+            let bestCount = 0;
+            for (const [id, n] of counts) {
+                if (n > bestCount || (n === bestCount && id < best)) {
+                    best = id;
+                    bestCount = n;
+                }
+            }
+
+            let pixels = byId.get(best);
+            if (pixels === undefined) {
+                pixels = [];
+                byId.set(best, pixels);
+            }
+            pixels.push(px, py);
+        }
+
+        const segments = [...byId.entries()]
+            .sort((a, b) => a[0] - b[0])
+            .map(([id, pixels]) => ({ id, pixels }));
+
+        return { floor, segments };
     }
 
     static WORLD_TO_PX(layers: Layers, xMm: number, yMm: number): [number, number] {

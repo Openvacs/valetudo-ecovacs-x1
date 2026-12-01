@@ -1,3 +1,4 @@
 module.exports = {
-    OpenvacsBasicControlCapability: require("./OpenvacsBasicControlCapability")
+    OpenvacsBasicControlCapability: require("./OpenvacsBasicControlCapability"),
+    OpenvacsMapSegmentationCapability: require("./OpenvacsMapSegmentationCapability")
 };

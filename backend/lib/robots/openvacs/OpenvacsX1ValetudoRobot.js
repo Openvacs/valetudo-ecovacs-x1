@@ -13,6 +13,7 @@ const stateAttrs = entities.state.attributes;
 const DEFAULTS = Object.freeze({
     socketPath: "/run/robotd.sock",
     mapPath: "/tmp/live.pgm",
+    roomsPath: "/tmp/rooms.pgm",
     statePollIntervalMs: 2000,
     cellMm: 25
 });
@@ -22,8 +23,9 @@ const DEFAULTS = Object.freeze({
  * robotd's Unix socket (one request per connection) and the live map PGM it writes.
  *
  * Never auto-detected: select it with robot.implementation = "OpenvacsX1ValetudoRobot".
- * implementationSpecificConfig keys: socketPath, mapPath, statePollIntervalMs, cellMm.
- * mapPath must match robotd's --map-out (default /tmp/live.pgm, as uarttap/opdock.sh uses).
+ * implementationSpecificConfig keys: socketPath, mapPath, roomsPath, statePollIntervalMs, cellMm.
+ * mapPath must match robotd's --map-out (default /tmp/live.pgm, as uarttap/opdock.sh uses);
+ * roomsPath its --rooms-out (room ids of the saved --clean-map). No rooms file: no segments.
  */
 class OpenvacsX1ValetudoRobot extends ValetudoRobot {
     /**
@@ -39,6 +41,7 @@ class OpenvacsX1ValetudoRobot extends ValetudoRobot {
 
         this.socketPath = implConfig.socketPath ?? DEFAULTS.socketPath;
         this.mapPath = implConfig.mapPath ?? DEFAULTS.mapPath;
+        this.roomsPath = implConfig.roomsPath ?? DEFAULTS.roomsPath;
         // A zero, negative or non-numeric interval would hammer robotd: fall back to the default.
         const interval = implConfig.statePollIntervalMs;
         this.statePollIntervalMs = Number.isFinite(interval) && interval >= 500 ? interval : DEFAULTS.statePollIntervalMs;
@@ -51,6 +54,7 @@ class OpenvacsX1ValetudoRobot extends ValetudoRobot {
         this.statePollInterval = undefined;
 
         this.registerCapability(new capabilities.OpenvacsBasicControlCapability({ robot: this }));
+        this.registerCapability(new capabilities.OpenvacsMapSegmentationCapability({ robot: this }));
     }
 
     getManufacturer() {
@@ -149,7 +153,8 @@ class OpenvacsX1ValetudoRobot extends ValetudoRobot {
         this.state.map = OpenvacsX1ValetudoRobot.BUILD_MAP(
             RobotdPgm.PARSE(buf),
             this.lastStatus?.pose ?? null,
-            this.cellMm
+            this.cellMm,
+            await this.readRooms()
         );
         this.emitMapUpdated();
 
@@ -157,13 +162,40 @@ class OpenvacsX1ValetudoRobot extends ValetudoRobot {
     }
 
     /**
+     * robotd's room-id PGM, or null when there is none (no --rooms-out) or it is unreadable:
+     * the map then just has no segments.
+     *
+     * @returns {Promise<{width: number, height: number, originMm: {x: number, y: number}, data: Uint8Array} | null>}
+     */
+    async readRooms() {
+        let buf;
+        try {
+            buf = await fs.promises.readFile(this.roomsPath);
+        } catch (err) {
+            if (err.code !== "ENOENT") {
+                Logger.debug(`openvacs: cannot read ${this.roomsPath}`, err);
+            }
+            return null;
+        }
+        try {
+            return RobotdPgm.PARSE(buf);
+        } catch (err) {
+            Logger.warn(`openvacs: bad rooms file ${this.roomsPath}`, err);
+            return null;
+        }
+    }
+
+    /**
      * @param {{width: number, height: number, originMm: {x: number, y: number}, data: Uint8Array}} pgm
      * @param {{x: number, y: number, th: number} | null} pose world pose in mm and radians
      * @param {number} cellMm
+     * @param {{width: number, height: number, originMm: {x: number, y: number}, data: Uint8Array} | null} [rooms]
+     *   robotd's --rooms-out PGM: splits the floor into segments, segment id = robotd room id
      * @returns {import("../../entities/map/ValetudoMap")}
      */
-    static BUILD_MAP(pgm, pose, cellMm) {
+    static BUILD_MAP(pgm, pose, cellMm, rooms = null) {
         const layers = RobotdPgm.TO_LAYERS(pgm, cellMm);
+        const split = rooms ? RobotdPgm.SPLIT_ROOMS(layers, rooms, cellMm) : { floor: layers.floor, segments: [] };
         const pixelSize = layers.pixelSizeCm;
 
         /**
@@ -177,8 +209,15 @@ class OpenvacsX1ValetudoRobot extends ValetudoRobot {
         };
 
         const mapLayers = [];
-        if (layers.floor.length > 0) {
-            mapLayers.push(new MapLayer({ type: MapLayer.TYPE.FLOOR, pixels: layers.floor }));
+        if (split.floor.length > 0) {
+            mapLayers.push(new MapLayer({ type: MapLayer.TYPE.FLOOR, pixels: split.floor }));
+        }
+        for (const seg of split.segments) {
+            mapLayers.push(new MapLayer({
+                type: MapLayer.TYPE.SEGMENT,
+                pixels: seg.pixels,
+                metaData: { segmentId: String(seg.id), name: `Room ${seg.id}` }
+            }));
         }
         if (layers.wall.length > 0) {
             mapLayers.push(new MapLayer({ type: MapLayer.TYPE.WALL, pixels: layers.wall }));
