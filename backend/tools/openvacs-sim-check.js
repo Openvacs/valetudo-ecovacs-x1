@@ -12,7 +12,23 @@
  * --check makes it a regression check: the robot must start on the dock with room segments,
  * be seen cleaning with a cleaned time and area, and be back on the dock charging within
  * DOCK_SECS (default 300) of `home`; it prints PASS or the failed stage and exits 0 or 1.
+ * Locate must reach robotd: accepted, or refused with "voice off" in the sim (no prompts).
+ *
+ * SCENARIO (with --check; default basic) adds what Valetudo must show for a fault, injected
+ * through DIR/sim.ctl, so DIR must be the sim's own directory (from Windows,
+ * \\wsl.localhost\DISTRO\tmp\...):
+ *   lift      wheel drop mid-clean: error wheel_drop (motors), resumable, Start refused while
+ *             lifted; set down, Start resumes the clean
+ *   lost      two-room world (SIM_WORLD=two-rooms), ROBOTD_ARGS="--lost-call": lifted and set down in ground the map never
+ *             saw: once Start has cleared the wheel drop, error lost (navigation), resumable,
+ *             Start refused; put on the dock, Home docks it with no error
+ *   recharge  two-room world, ROBOTD_ARGS="--recharge-resume 60",
+ *             SIMBRIDGE_ARGS="--charge-rate 1" (slow enough to see it docked): a low battery mid-clean shows docked/resumable
+ *             with Start refused, then cleaning again
+ * Start the sim for the scenario with openvacs robotd/scripts/sim-e2e.sh (SIM_TCP when Valetudo
+ * runs outside WSL), its output in DIR/sim.log for `lost`.
  */
+const fs = require("node:fs");
 const net = require("node:net");
 const path = require("node:path");
 
@@ -31,6 +47,12 @@ if (!Number.isFinite(secs) || secs < 0) {
 const dockSecs = Number(process.env.DOCK_SECS ?? 300);
 if (!Number.isFinite(dockSecs) || dockSecs < 0) {
     console.error(`DOCK_SECS must be a number of seconds, not ${process.env.DOCK_SECS}`);
+    process.exit(2);
+}
+
+const scenario = process.env.SCENARIO ?? "basic";
+if (!["basic", "lift", "lost", "recharge"].includes(scenario) || (!check && scenario !== "basic")) {
+    console.error(`SCENARIO ${scenario}: one of basic lift lost recharge, and only with --check`);
     process.exit(2);
 }
 
@@ -82,11 +104,17 @@ async function main() {
         clearTimeout(robot.mapPollTimeout);
         process.exit(1);
     };
+    // A fault scenario expects errors; anywhere else an error fails the check at once.
+    let errorsOk = false;
     const poll = async () => {
         await robot.pollState();
-        await robot.executeMapPoll();
+        // robotd rewrites the PGMs while the robot moves, so a read can catch one half written:
+        // keep the last map and take the next one.
+        await robot.executeMapPoll().catch(e => {
+            console.log(`map poll: ${e.message} (kept the last map)`);
+        });
         stats = await robot.capabilities.CurrentStatisticsCapability.getStatistics();
-        if (check && status()?.error) {
+        if (check && !errorsOk && status()?.error) {
             fail("error", status().error.message);
         }
     };
@@ -104,7 +132,7 @@ async function main() {
         console.log(JSON.stringify({
             t: label,
             status: st && `${st.value}${st.flag && st.flag !== "none" ? "/" + st.flag : ""}`,
-            error: st?.error?.message,
+            error: st?.error && `${st.error.subsystem}: ${st.error.message} (${st.error.vendorErrorCode})`,
             battery: bat && `${bat.level}% ${bat.flag}`,
             stats: stats.map(p => {
                 return `${p.type}=${p.value}`;
@@ -121,17 +149,50 @@ async function main() {
         }));
     };
 
+    const hasRoom = () => {
+        return (robot.state.map?.layers ?? []).some(l => {
+            return l.type === "segment" && String(l.metaData.segmentId) === roomArg;
+        });
+    };
     await poll();
+    // robotd's live map starts empty and fills in as the first scans arrive: give it a minute,
+    // as the openvacs sim check does.
+    for (let i = 0; check && i < 60 && !hasRoom(); i++) {
+        await sleep(1000);
+        await poll();
+    }
     show("start");
     if (check) {
         if (!onDock()) {
             fail("start", "not on the dock");
         }
-        if (!(robot.state.map?.layers ?? []).some(l => {
-            return l.type === "segment" && String(l.metaData.segmentId) === roomArg;
-        })) {
+        if (!hasRoom()) {
             fail("start", `no segment ${roomArg} on the map`);
         }
+    }
+
+    if (check) {
+        // The simulator has no voice prompts or speaker, so robotd refuses locate with its own
+        // "voice off" reply: that still shows the command made it from Valetudo to robotd.
+        const voiceOff = await robot.capabilities.LocateCapability.locate().then(() => {
+            return false;
+        }, e => {
+            if (/voice off/.test(e.message)) {
+                return true;
+            }
+            fail("locate", e.message);
+        });
+        console.log(voiceOff ? "ok locate: reached robotd (voice off in the sim)" : "ok locate");
+    }
+    if (scenario !== "basic") {
+        await faultScenario(robot, {
+            attrs: attrs, status: status, onDock: onDock, fail: fail, poll: poll, show: show,
+            setErrorsOk: (v) => {
+                errorsOk = v;
+            }
+        });
+        clearTimeout(robot.mapPollTimeout);
+        return;
     }
 
     await robot.capabilities.MapSegmentationCapability.executeSegmentAction([{ id: roomArg }]);
@@ -173,6 +234,182 @@ async function main() {
         console.log("PASS");
     }
     clearTimeout(robot.mapPollTimeout);
+}
+
+/**
+ * Inject a fault: simbridge applies DIR/sim.ctl within ~0.1 s and removes it.
+ * @param {string} line a sim.ctl command
+ * @param {(stage: string, why: string) => void} fail
+ */
+async function sim(line, fail) {
+    const ctl = path.join(dir, "sim.ctl");
+    fs.writeFileSync(ctl + ".tmp", line + "\n");
+    fs.renameSync(ctl + ".tmp", ctl);
+    for (let i = 0; i < 50; i++) {
+        if (!fs.existsSync(ctl)) {
+            return;
+        }
+        await sleep(100);
+    }
+    fail("sim", `${JSON.stringify(line)} not picked up`);
+}
+
+/** Placements simbridge logged so far, to see whether a `place` took (not in collision). */
+function placed() {
+    return fs.readFileSync(path.join(dir, "sim.log"), "utf8").split("\n").filter(l => {
+        return l.startsWith("simbridge: placed at");
+    }).length;
+}
+
+/**
+ * Resolves true when the promise resolves, false when it rejects.
+ * @param {Promise<any>} promise
+ */
+function accepted(promise) {
+    return promise.then(() => {
+        return true;
+    }, () => {
+        return false;
+    });
+}
+
+async function faultScenario(robot, { attrs, status, onDock, fail, poll, show, setErrorsOk }) {
+    const S = attrs.StatusStateAttribute;
+    const control = robot.capabilities.BasicControlCapability;
+    const until = async (stage, secs, ok, what) => {
+        const end = Date.now() + secs * 1000;
+        for (;;) {
+            await poll();
+            if (ok()) {
+                return;
+            }
+            if (Date.now() > end) {
+                show(stage);
+                fail(stage, `${what} not seen in ${secs} s`);
+            }
+            await sleep(1000);
+        }
+    };
+    const isError = (vendor, subsystem) => {
+        const st = status();
+        return st?.value === S.VALUE.ERROR && st.flag === S.FLAG.RESUMABLE &&
+            st.error?.vendorErrorCode === vendor && st.error.subsystem === subsystem;
+    };
+    const isLost = () => {
+        return isError("lost: put me on the dock", "navigation");
+    };
+    const cleaning = () => {
+        return status()?.value === S.VALUE.CLEANING;
+    };
+    const refused = async (stage) => {
+        if (await accepted(control.start())) {
+            fail(stage, "Start accepted");
+        }
+    };
+    const docked = async (stage) => {
+        await control.home().catch(e => {
+            fail(stage, `Home: ${e.message}`);
+        });
+        await until(stage, dockSecs, () => {
+            return onDock() && !status()?.error;
+        }, "on the dock, charging, no error");
+        show(stage);
+        console.log(`ok ${stage}: Home, back on the dock charging`);
+    };
+
+    if (scenario === "recharge") {
+        await robot.capabilities.MapSegmentationCapability.executeSegmentAction([{ id: "1" }, { id: "2" }]);
+        await until("clean", 120, cleaning, "cleaning");
+        console.log("ok clean: cleaning rooms 1 and 2");
+        await sim("battery 15", fail);
+        await until("recharge", dockSecs, () => {
+            return status()?.value === S.VALUE.DOCKED && status().flag === S.FLAG.RESUMABLE;
+        }, "docked/resumable");
+        show("recharge");
+        await refused("recharge");
+        console.log("ok recharge: docked/resumable mid-clean, Start refused");
+        await until("carry on", 300, cleaning, "cleaning again");
+        console.log("ok carry on: cleaning again after charging");
+        await docked("dock");
+        console.log("PASS");
+        return;
+    }
+
+    await robot.capabilities.MapSegmentationCapability.executeSegmentAction([{ id: roomArg }]);
+    await until("clean", 120, cleaning, "cleaning");
+    console.log(`ok clean: room ${roomArg}`);
+    await sleep(scenario === "lost" ? 10000 : 5000);
+    setErrorsOk(true);
+    await sim("lift", fail);
+    await until("lift", 15, () => {
+        return isError("wheel drop", "motors");
+    }, "error wheel drop (motors), resumable");
+    show("lift");
+    await refused("lift");
+    console.log("ok lift: error wheel_drop (motors), resumable, Start refused");
+
+    if (scenario === "lift") {
+        await sim("place", fail);
+        let resumed = false;
+        for (let i = 0; i < 10 && !resumed; i++) { // the latch clears once the sensor reads clear
+            resumed = await accepted(control.start());
+            if (!resumed) {
+                await sleep(1000);
+            }
+        }
+        if (!resumed) {
+            fail("resume", "Start refused after set down");
+        }
+        setErrorsOk(false);
+        await until("resume", 120, cleaning, "cleaning again");
+        console.log("ok resume: set down, Start, cleaning again");
+        await docked("dock");
+        console.log("PASS");
+        return;
+    }
+
+    // lost: held up, the map loses track of the robot (the wheel drop still shows as the error,
+    // so read robotd's own flag), then set it down at the first spot the map never saw that is
+    // not in collision.
+    await until("lifted lost", 15, () => {
+        return robot.lastStatus?.lost === true;
+    }, "map lost while lifted");
+    let spot = null;
+    for (const s of ["place 5200,2400,0", "place 5500,600,90", "place 1000,2600,0"]) {
+        const n = placed();
+        await sim(s, fail);
+        await sleep(500);
+        if (placed() > n) {
+            spot = s;
+            break;
+        }
+    }
+    if (spot === null) {
+        fail("lost", "no free spot to set it down");
+    }
+    // Start clears the wheel-drop latch; the resume behind it is refused while lost.
+    for (let i = 0; i < 10 && !isLost(); i++) {
+        await refused("lost");
+        await sleep(1000);
+        await poll();
+    }
+    await until("lost", 15, isLost, "error lost (navigation), resumable");
+    for (let i = 0; i < 10; i++) {
+        await sleep(1000);
+        await poll();
+        if (!isLost()) {
+            show("lost");
+            fail("lost", "the lost error did not hold");
+        }
+    }
+    show("lost");
+    await refused("lost");
+    console.log(`ok lost: ${spot}, error lost (navigation), resumable, Start refused`);
+    await sim("lift", fail);
+    await sleep(1500);
+    await sim("place 900,800,0", fail);
+    await docked("recover"); // docked() requires no error at the end
+    console.log("PASS");
 }
 
 main().then(() => {
