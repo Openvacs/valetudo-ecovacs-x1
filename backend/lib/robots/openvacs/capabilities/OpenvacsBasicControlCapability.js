@@ -8,7 +8,14 @@ class OpenvacsBasicControlCapability extends BasicControlCapability {
     async start() {
         const status = this.robot.state.getFirstMatchingAttributeByConstructor(StatusStateAttribute);
 
-        if (status && status.value === StatusStateAttribute.VALUE.PAUSED) {
+        // A hazard shows a paused clean as an error with the resumable flag.
+        const resumable = status && (
+            status.value === StatusStateAttribute.VALUE.PAUSED ||
+            (status.value === StatusStateAttribute.VALUE.ERROR &&
+                status.flag === StatusStateAttribute.FLAG.RESUMABLE)
+        );
+
+        if (resumable) {
             await this.robot.startMotion("resume");
         } else {
             await this.robot.startMotion("clean all");

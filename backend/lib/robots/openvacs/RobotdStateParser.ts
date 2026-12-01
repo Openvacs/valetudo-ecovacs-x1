@@ -1,3 +1,5 @@
+const ErrorMapper = require("./RobotdErrorMapper.ts");
+
 interface RobotdStatus {
     battery: number | null;
     charging: boolean;
@@ -12,7 +14,17 @@ interface RobotdStatus {
         | "moving"
         | "manual_control";
     flag: "none" | "segment" | "resumable";
+    /** robotd's raw error or hazard string */
     error: string | null;
+    /** the same, typed for a ValetudoRobotError (see RobotdErrorMapper) */
+    errorDetails: {
+        code: string;
+        subsystem: string;
+        kind: string;
+        level: string;
+        message: string;
+        raw: string;
+    } | null;
     coveragePct: number | null;
     /** floor swept this clean, m² */
     areaM2: number | null;
@@ -80,6 +92,14 @@ class RobotdStateParser {
 
         let flag: RobotdStatus["flag"] = "none";
 
+        // A safety hazard (wheel drop, cliff, tilt...) stops the wheels and pauses the clean,
+        // and robotd latches it until `clear`. Show it as an error so the UI and MQTT say what
+        // happened; a paused clean stays resumable (start clears the latch, then resumes).
+        const hazard = motion && typeof motion.hazard === "string" && motion.hazard.length > 0
+            ? motion.hazard
+            : null;
+        const hazardStops = hazard !== null && (status === "paused" || status === "idle");
+
         if (status === "paused") {
             flag = "resumable";
         } else if (
@@ -90,9 +110,19 @@ class RobotdStateParser {
             flag = "segment";
         }
 
-        const error = status === "error"
-            ? (clean && typeof clean.error === "string" ? clean.error : "unknown error")
-            : null;
+        let error: string | null = null;
+        let errorDetails: RobotdStatus["errorDetails"] = null;
+
+        if (status === "error") {
+            error = clean && typeof clean.error === "string" && clean.error.length > 0
+                ? clean.error
+                : "unknown error";
+            errorDetails = ErrorMapper.FROM_CLEAN_ERROR(error);
+        } else if (hazardStops) {
+            status = "error";
+            error = hazard;
+            errorDetails = ErrorMapper.FROM_HAZARD(hazard);
+        }
 
         const coveragePct = clean && isFiniteNumber(clean.coverage_pct)
             ? clean.coverage_pct
@@ -118,6 +148,7 @@ class RobotdStateParser {
             status,
             flag,
             error,
+            errorDetails,
             coveragePct,
             areaM2,
             timeS,

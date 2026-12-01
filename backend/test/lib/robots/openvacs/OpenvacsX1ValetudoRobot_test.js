@@ -129,7 +129,42 @@ describe("OpenvacsX1ValetudoRobot", () => {
         assert.strictEqual(statusAttr(robot).flag, "segment");
         robot.parseAndUpdateState({ clean: { state: "error", error: "stuck" } });
         assert.strictEqual(statusAttr(robot).value, "error");
-        assert.strictEqual(statusAttr(robot).error.message, "stuck");
+        assert.strictEqual(statusAttr(robot).error.vendorErrorCode, "stuck");
+        assert.strictEqual(statusAttr(robot).error.subsystem, "navigation");
+        assert.match(statusAttr(robot).error.message, /Free the robot/);
+    });
+
+    it("types a dock failure as a dock error", () => {
+        const { robot } = makeRobot();
+        const raw = "dock: NoSignal: reversed 55 of 500 mm in 1.5 s, retries 0, ir 00/00, on_charger false";
+        robot.parseAndUpdateState({ clean: { state: "error", error: raw } });
+        const error = statusAttr(robot).error;
+        assert.strictEqual(error.subsystem, entities.core.ValetudoRobotError.SUBSYSTEM.DOCK);
+        assert.strictEqual(error.severity.kind, entities.core.ValetudoRobotError.SEVERITY_KIND.TRANSIENT);
+        assert.strictEqual(error.severity.level, entities.core.ValetudoRobotError.SEVERITY_LEVEL.ERROR);
+        assert.strictEqual(error.vendorErrorCode, raw);
+        assert.match(error.message, /dock's signal/);
+    });
+
+    it("shows a hazard on a paused clean as a resumable error, and start resumes", async () => {
+        const { robot, sent } = makeRobot();
+        robot.parseAndUpdateState({ clean: { state: "paused" }, motion: { hazard: "wheel drop" } });
+        assert.strictEqual(statusAttr(robot).value, "error");
+        assert.strictEqual(statusAttr(robot).flag, "resumable");
+        assert.strictEqual(statusAttr(robot).error.subsystem, "motors");
+        assert.strictEqual(statusAttr(robot).error.vendorErrorCode, "wheel drop");
+        await robot.capabilities.BasicControlCapability.start();
+        assert.deepStrictEqual(sent, ["clear", "resume"]);
+        robot.parseAndUpdateState({ clean: { state: "paused" }, motion: { hazard: null } });
+        assert.strictEqual(statusAttr(robot).value, "paused");
+        assert.strictEqual(statusAttr(robot).error, undefined);
+    });
+
+    it("a clean error without the resumable flag starts a new clean", async () => {
+        const { robot, sent } = makeRobot();
+        robot.parseAndUpdateState({ clean: { state: "error", error: "lost: put me on the dock" } });
+        await robot.capabilities.BasicControlCapability.start();
+        assert.deepStrictEqual(sent, ["clear", "clean all"]);
     });
 
     it("ignores a state that is not an object", () => {

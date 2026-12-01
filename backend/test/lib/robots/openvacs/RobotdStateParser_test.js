@@ -20,6 +20,7 @@ test("empty object produces idle status with defaults", () => {
         status: "idle",
         flag: "none",
         error: null,
+        errorDetails: null,
         coveragePct: null,
         areaM2: null,
         timeS: null,
@@ -386,4 +387,64 @@ test("unknown fields are ignored", () => {
     assert.strictEqual(status.status, "cleaning");
     assert.strictEqual(status.flag, "segment");
     assert.strictEqual(status.battery, 80);
+});
+
+test("clean error carries typed details", () => {
+    const status = RobotdStateParser.PARSE({
+        clean: { state: "error", error: "lost: put me on the dock" },
+        motion: { hazard: "cliff" },
+    });
+
+    assert.strictEqual(status.status, "error");
+    assert.strictEqual(status.error, "lost: put me on the dock");
+    assert.strictEqual(status.errorDetails.code, "lost");
+    assert.strictEqual(status.errorDetails.subsystem, "navigation");
+});
+
+test("hazard on a paused clean is a resumable error", () => {
+    const status = RobotdStateParser.PARSE({
+        clean: { state: "paused" },
+        motion: { hazard: "wheel drop" },
+    });
+
+    assert.strictEqual(status.status, "error");
+    assert.strictEqual(status.flag, "resumable");
+    assert.strictEqual(status.error, "wheel drop");
+    assert.strictEqual(status.errorDetails.code, "wheel_drop");
+});
+
+test("latched hazard while idle is an error without a flag", () => {
+    const status = RobotdStateParser.PARSE({
+        clean: { state: "idle" },
+        motion: { hazard: "bump" },
+    });
+
+    assert.strictEqual(status.status, "error");
+    assert.strictEqual(status.flag, "none");
+    assert.strictEqual(status.errorDetails.code, "bumper");
+});
+
+test("hazard does not override cleaning, returning or docked", () => {
+    for (const [state, expected] of [["cover", "cleaning"], ["return", "returning"], ["docked", "docked"]]) {
+        const status = RobotdStateParser.PARSE({
+            clean: { state: state },
+            motion: { hazard: "tilt roll 3 pitch 9" },
+        });
+
+        assert.strictEqual(status.status, expected, state);
+        assert.strictEqual(status.error, null, state);
+        assert.strictEqual(status.errorDetails, null, state);
+    }
+});
+
+test("empty or non-string hazard is ignored", () => {
+    for (const hazard of ["", 3, null, undefined]) {
+        const status = RobotdStateParser.PARSE({
+            clean: { state: "paused" },
+            motion: { hazard: hazard },
+        });
+
+        assert.strictEqual(status.status, "paused");
+        assert.strictEqual(status.errorDetails, null);
+    }
 });

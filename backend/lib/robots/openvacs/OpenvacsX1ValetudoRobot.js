@@ -139,14 +139,14 @@ class OpenvacsX1ValetudoRobot extends ValetudoRobot {
         this.state.upsertFirstMatchingAttribute(new stateAttrs.StatusStateAttribute({
             value: status.status,
             flag: status.flag,
-            error: status.error === null ? undefined : new entities.core.ValetudoRobotError({
+            error: status.errorDetails === null ? undefined : new entities.core.ValetudoRobotError({
                 severity: {
-                    kind: entities.core.ValetudoRobotError.SEVERITY_KIND.UNKNOWN,
-                    level: entities.core.ValetudoRobotError.SEVERITY_LEVEL.ERROR
+                    kind: status.errorDetails.kind,
+                    level: status.errorDetails.level
                 },
-                subsystem: entities.core.ValetudoRobotError.SUBSYSTEM.UNKNOWN,
-                message: status.error,
-                vendorErrorCode: status.error
+                subsystem: status.errorDetails.subsystem,
+                message: status.errorDetails.message,
+                vendorErrorCode: status.errorDetails.raw
             })
         }));
 
