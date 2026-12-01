@@ -98,6 +98,24 @@ class OpenvacsX1ValetudoRobot extends ValetudoRobot {
         await this.client.command(line);
     }
 
+    /**
+     * Send a command that sets the robot moving. robotd starts with its safety latch set and
+     * latches every hazard until `clear`; a user pressing start in Valetudo is that
+     * acknowledgement, so clear it first. robotd still refuses the clear while a hazard is
+     * actually present (cliff, tilt, no attitude), and then the command fails with the reason.
+     *
+     * @param {string} line
+     * @returns {Promise<void>}
+     */
+    async startMotion(line) {
+        try {
+            await this.client.command("clear");
+        } catch (e) {
+            // The command itself reports the hazard.
+        }
+        await this.client.command(line);
+    }
+
     async pollState() {
         const data = await this.client.get();
 

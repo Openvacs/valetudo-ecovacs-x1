@@ -157,7 +157,7 @@ describe("OpenvacsX1ValetudoRobot", () => {
         await ctl.stop();
         await ctl.pause();
         await ctl.home();
-        assert.deepStrictEqual(sent, ["clean all", "resume", "stop", "pause", "home"]);
+        assert.deepStrictEqual(sent, ["clear", "clean all", "clear", "resume", "stop", "pause", "clear", "home"]);
     });
 
     it("surfaces a refused command", async () => {
@@ -166,6 +166,17 @@ describe("OpenvacsX1ValetudoRobot", () => {
             throw new Error(`robotd: ${line}: not cleaning`);
         };
         await assert.rejects(robot.capabilities.BasicControlCapability.pause(), /pause: not cleaning/);
+    });
+
+    it("still sends a start when robotd refuses the clear, and surfaces its refusal", async () => {
+        const { robot } = makeRobot();
+        const sent = [];
+        robot.client.command = async (line) => {
+            sent.push(line);
+            throw new Error(`robotd: ${line}: hazard: cliff`);
+        };
+        await assert.rejects(robot.capabilities.BasicControlCapability.start(), /clean all: hazard: cliff/);
+        assert.deepStrictEqual(sent, ["clear", "clean all"]);
     });
 
     it("builds the map from the live PGM with dock and robot", async () => {
@@ -293,7 +304,7 @@ describe("OpenvacsX1ValetudoRobot", () => {
         await seg.executeSegmentAction([{ id: "2" }]);
         await seg.executeSegmentAction([{ id: "3" }, { id: "2" }, { id: "3" }]);
         await seg.executeSegmentAction([{ id: "200" }]);
-        assert.deepStrictEqual(sent, ["clean room 2", "clean rooms 3,2", "clean room 200"]);
+        assert.deepStrictEqual(sent, ["clear", "clean room 2", "clear", "clean rooms 3,2", "clear", "clean room 200"]);
         assert.deepStrictEqual(seg.getProperties(), { iterationCount: { min: 1, max: 1 }, customOrderSupport: false });
     });
 

@@ -34,7 +34,7 @@ class OpenvacsMapSegmentationCapability extends MapSegmentationCapability {
             throw new Error(`Room ${high} can only be cleaned on its own`);
         }
 
-        await this.robot.sendCommand(ids.length === 1 ? `clean room ${ids[0]}` : `clean rooms ${ids.join(",")}`);
+        await this.robot.startMotion(ids.length === 1 ? `clean room ${ids[0]}` : `clean rooms ${ids.join(",")}`);
     }
 
     getProperties() {

@@ -9,9 +9,9 @@ class OpenvacsBasicControlCapability extends BasicControlCapability {
         const status = this.robot.state.getFirstMatchingAttributeByConstructor(StatusStateAttribute);
 
         if (status && status.value === StatusStateAttribute.VALUE.PAUSED) {
-            await this.robot.sendCommand("resume");
+            await this.robot.startMotion("resume");
         } else {
-            await this.robot.sendCommand("clean all");
+            await this.robot.startMotion("clean all");
         }
     }
 
@@ -24,7 +24,7 @@ class OpenvacsBasicControlCapability extends BasicControlCapability {
     }
 
     async home() {
-        await this.robot.sendCommand("home");
+        await this.robot.startMotion("home");
     }
 }
 
