@@ -10,8 +10,8 @@
  * SIM_TCP in sim-e2e.sh). DIR holds live.pgm and rooms.pgm. ROOM (default 1) is cleaned for
  * SECS (default 240), then the robot is sent home.
  * --check makes it a regression check: the robot must start on the dock with room segments,
- * be seen cleaning with a cleaned time and area, and be back on the dock charging within DOCK_SECS (default 300) of `home`;
- * it prints PASS or the failed stage and exits 0 or 1.
+ * be seen cleaning with a cleaned time and area, and be back on the dock charging within
+ * DOCK_SECS (default 300) of `home`; it prints PASS or the failed stage and exits 0 or 1.
  */
 const net = require("node:net");
 const path = require("node:path");
