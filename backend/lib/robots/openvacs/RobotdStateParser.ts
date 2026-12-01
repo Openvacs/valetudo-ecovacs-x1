@@ -107,9 +107,13 @@ class RobotdStateParser {
         // A safety hazard (wheel drop, cliff, tilt...) stops the wheels and pauses the clean,
         // and robotd latches it until `clear`. Show it as an error so the UI and MQTT say what
         // happened; a paused clean stays resumable (start clears the latch, then resumes).
-        const hazard = motion && typeof motion.hazard === "string" && motion.hazard.length > 0
+        // robotd latches `stale attitude` at start-up, before the first attitude frame, so every
+        // fresh boot would show it until the first Start. Once `hazard_now` (newer robotd) says it
+        // is no longer live, the latch means nothing: the next motion command clears it.
+        const latched = motion && typeof motion.hazard === "string" && motion.hazard.length > 0
             ? motion.hazard
             : null;
+        const hazard = latched === "stale attitude" && motion.hazard_now === null ? null : latched;
         const hazardStops = hazard !== null && (status === "paused" || status === "idle");
 
         // A service trip (a recharge, a bin) docks mid-clean and carries on afterwards: docked

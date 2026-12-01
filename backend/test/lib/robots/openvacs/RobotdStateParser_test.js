@@ -426,6 +426,36 @@ test("latched hazard while idle is an error without a flag", () => {
     assert.strictEqual(status.errorDetails.code, "bumper");
 });
 
+test("a start-up stale attitude latch that is no longer live is not an error", () => {
+    const status = RobotdStateParser.PARSE({
+        clean: { state: "idle" },
+        motion: { hazard: "stale attitude", hazard_now: null },
+    });
+
+    assert.strictEqual(status.status, "idle");
+    assert.strictEqual(status.error, null);
+});
+
+test("a live stale attitude, or one from a robotd without hazard_now, is an error", () => {
+    for (const motion of [{ hazard: "stale attitude", hazard_now: "stale attitude" }, { hazard: "stale attitude" }]) {
+        const status = RobotdStateParser.PARSE({ clean: { state: "idle" }, motion: motion });
+
+        assert.strictEqual(status.status, "error", JSON.stringify(motion));
+        assert.strictEqual(status.errorDetails.code, "tilt_sensor_silent");
+    }
+});
+
+test("other latched hazards stay errors once no longer live", () => {
+    const status = RobotdStateParser.PARSE({
+        clean: { state: "paused" },
+        motion: { hazard: "wheel drop", hazard_now: null },
+    });
+
+    assert.strictEqual(status.status, "error");
+    assert.strictEqual(status.flag, "resumable");
+    assert.strictEqual(status.errorDetails.code, "wheel_drop");
+});
+
 test("hazard does not override cleaning, returning or docked", () => {
     for (const [state, expected] of [["cover", "cleaning"], ["return", "returning"], ["docked", "docked"]]) {
         const status = RobotdStateParser.PARSE({
