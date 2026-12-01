@@ -4,22 +4,33 @@
  * (openvacs robotd/scripts/sim-e2e.sh): state, map, room segments, then a room clean,
  * printing what Valetudo shows. Dev tool, not part of the build; nothing touches a real robot.
  *
- *   node tools/openvacs-sim-check.js SOCKET DIR [ROOM] [SECS]
+ *   node tools/openvacs-sim-check.js [--check] SOCKET DIR [ROOM] [SECS]
  *
- * SOCKET is robotd's socket path, or tcp:HOST:PORT when it is forwarded (e.g. from WSL).
- * DIR holds live.pgm and rooms.pgm. ROOM (default 1) is cleaned for SECS (default 240).
+ * SOCKET is robotd's socket path, or tcp:HOST:PORT when it is forwarded (e.g. from WSL, see
+ * SIM_TCP in sim-e2e.sh). DIR holds live.pgm and rooms.pgm. ROOM (default 1) is cleaned for
+ * SECS (default 240), then the robot is sent home.
+ * --check makes it a regression check: the robot must start on the dock with room segments,
+ * be seen cleaning, and be back on the dock charging within DOCK_SECS (default 300) of `home`;
+ * it prints PASS or the failed stage and exits 0 or 1.
  */
 const net = require("node:net");
 const path = require("node:path");
 
-const [socketArg, dir, roomArg = "1", secsArg = "240"] = process.argv.slice(2);
+const argv = process.argv.slice(2);
+const check = argv[0] === "--check";
+const [socketArg, dir, roomArg = "1", secsArg = "240"] = check ? argv.slice(1) : argv;
 if (!socketArg || !dir) {
-    console.error("usage: node tools/openvacs-sim-check.js SOCKET DIR [ROOM] [SECS]");
+    console.error("usage: node tools/openvacs-sim-check.js [--check] SOCKET DIR [ROOM] [SECS]");
     process.exit(2);
 }
 const secs = Number(secsArg);
 if (!Number.isFinite(secs) || secs < 0) {
     console.error(`SECS must be a number of seconds, not ${secsArg}`);
+    process.exit(2);
+}
+const dockSecs = Number(process.env.DOCK_SECS ?? 300);
+if (!Number.isFinite(dockSecs) || dockSecs < 0) {
+    console.error(`DOCK_SECS must be a number of seconds, not ${process.env.DOCK_SECS}`);
     process.exit(2);
 }
 
@@ -56,6 +67,28 @@ async function main() {
         valetudoEventStore: { raise: () => {} }
     });
     const attrs = entities.state.attributes;
+    const status = () => {
+        return robot.state.getFirstMatchingAttributeByConstructor(attrs.StatusStateAttribute);
+    };
+    const onDock = () => {
+        const bat = robot.state.getFirstMatchingAttributeByConstructor(attrs.BatteryStateAttribute);
+        const st = status();
+        return bat && bat.flag !== attrs.BatteryStateAttribute.FLAG.DISCHARGING &&
+            st && st.value !== attrs.StatusStateAttribute.VALUE.CLEANING &&
+            st.value !== attrs.StatusStateAttribute.VALUE.RETURNING;
+    };
+    const fail = (stage, why) => {
+        console.log(`FAIL ${stage}: ${why}`);
+        clearTimeout(robot.mapPollTimeout);
+        process.exit(1);
+    };
+    const poll = async () => {
+        await robot.pollState();
+        await robot.executeMapPoll();
+        if (check && status()?.error) {
+            fail("error", status().error.message);
+        }
+    };
     const show = (label) => {
         const st = robot.state.getFirstMatchingAttributeByConstructor(attrs.StatusStateAttribute);
         const bat = robot.state.getFirstMatchingAttributeByConstructor(attrs.BatteryStateAttribute);
@@ -83,21 +116,50 @@ async function main() {
         }));
     };
 
-    await robot.pollState();
-    await robot.executeMapPoll();
+    await poll();
     show("start");
+    if (check) {
+        if (!onDock()) {
+            fail("start", "not on the dock");
+        }
+        if (!(robot.state.map?.layers ?? []).some(l => {
+            return l.type === "segment" && String(l.metaData.segmentId) === roomArg;
+        })) {
+            fail("start", `no segment ${roomArg} on the map`);
+        }
+    }
 
     await robot.capabilities.MapSegmentationCapability.executeSegmentAction([{ id: roomArg }]);
+    let cleaned = false;
     const end = Date.now() + secs * 1000;
     while (Date.now() < end) {
-        await sleep(15000);
-        await robot.pollState();
-        await robot.executeMapPoll();
+        await sleep(check ? 5000 : 15000);
+        await poll();
+        cleaned = cleaned || status()?.value === attrs.StatusStateAttribute.VALUE.CLEANING;
         show(`${Math.round(secs - (end - Date.now()) / 1000)}s`);
     }
+    if (check && !cleaned) {
+        fail("clean", `never cleaning in ${secs} s`);
+    }
     await robot.capabilities.BasicControlCapability.home().catch(e => {
+        if (check) {
+            fail("home", e.message);
+        }
         console.log("home:", e.message);
     });
+    if (check) {
+        const t0 = Date.now();
+        await poll();
+        while (!onDock()) {
+            if (Date.now() - t0 > dockSecs * 1000) {
+                fail("dock", `not back on the dock in ${dockSecs} s`);
+            }
+            await sleep(5000);
+            await poll();
+        }
+        show("docked");
+        console.log("PASS");
+    }
     clearTimeout(robot.mapPollTimeout);
 }
 
