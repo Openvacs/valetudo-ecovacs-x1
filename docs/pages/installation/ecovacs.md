@@ -100,7 +100,7 @@ Password:
 ```
 
 Derive the password for your serial number using the script in this fork's `scripts/` directory
-([`New-EcovacsRootPassword.ps1`](https://github.com/Jonah-May-OSS/valetudo-ecovacs-x1/blob/master/scripts/New-EcovacsRootPassword.ps1)):
+([`New-EcovacsRootPassword.ps1`](https://github.com/Openvacs/valetudo-ecovacs-x1/blob/ecovacs-x1-port/scripts/New-EcovacsRootPassword.ps1)):
 
 ```powershell
 ./scripts/New-EcovacsRootPassword.ps1 -Serial "<your full serial number>"
@@ -141,7 +141,7 @@ If you root a different Ecovacs model and find its working codename, please open
 
 #### Phase 3: Persistence and Valetudo
 
-Once you have root over UART, see [`ECOVACS-FORK.md`](https://github.com/Jonah-May-OSS/valetudo-ecovacs-x1/blob/master/ECOVACS-FORK.md#deploying-to-the-robot)
+Once you have root over UART, see [`ECOVACS-FORK.md`](https://github.com/Openvacs/valetudo-ecovacs-x1/blob/ecovacs-x1-port/ECOVACS-FORK.md#deploying-to-the-robot)
 in this fork for:
 
 - setting up SSH (dropbear) so you don't need the UART cable for every session,
