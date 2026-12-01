@@ -20,6 +20,7 @@ test("empty object produces idle status with defaults", () => {
         status: "idle",
         flag: "none",
         service: null,
+        lost: false,
         error: null,
         errorDetails: null,
         coveragePct: null,
@@ -435,6 +436,50 @@ test("hazard does not override cleaning, returning or docked", () => {
         assert.strictEqual(status.status, expected, state);
         assert.strictEqual(status.error, null, state);
         assert.strictEqual(status.errorDetails, null, state);
+    }
+});
+
+test("lost off the dock while idle or paused is a lost error", () => {
+    for (const [state, flag] of [["idle", "none"], ["paused", "resumable"]]) {
+        const status = RobotdStateParser.PARSE({ clean: { state: state }, map: { lost: true } });
+
+        assert.strictEqual(status.lost, true, state);
+        assert.strictEqual(status.status, "error", state);
+        assert.strictEqual(status.flag, flag, state);
+        assert.strictEqual(status.errorDetails.code, "lost", state);
+        assert.strictEqual(status.errorDetails.subsystem, "navigation", state);
+    }
+});
+
+test("lost does not override a moving clean, the dock or a hazard", () => {
+    for (const [state, expected] of [["cover", "cleaning"], ["return", "returning"]]) {
+        const status = RobotdStateParser.PARSE({ clean: { state: state }, map: { lost: true } });
+
+        assert.strictEqual(status.status, expected, state);
+        assert.strictEqual(status.errorDetails, null, state);
+    }
+
+    const docked = RobotdStateParser.PARSE({ clean: { state: "idle" }, map: { lost: true }, on_charger: true });
+    assert.strictEqual(docked.lost, false);
+    assert.strictEqual(docked.status, "docked");
+
+    const lifted = RobotdStateParser.PARSE({
+        clean: { state: "paused" },
+        motion: { hazard: "wheel drop" },
+        map: { lost: true },
+    });
+    assert.strictEqual(lifted.errorDetails.code, "wheel_drop");
+});
+
+test("map.lost must be true to count", () => {
+    for (const lost of [false, 1, "true", null, undefined]) {
+        const status = RobotdStateParser.PARSE({ clean: { state: "idle" }, map: { lost: lost } });
+
+        assert.strictEqual(status.lost, false);
+        assert.strictEqual(status.status, "idle");
+    }
+    for (const map of [true, null, [], "lost"]) {
+        assert.strictEqual(RobotdStateParser.PARSE({ clean: { state: "idle" }, map: map }).lost, false);
     }
 });
 

@@ -19,6 +19,8 @@ interface RobotdStatus {
      * none: the clean carries on by itself once it is done
      */
     service: string | null;
+    /** the live map lost track of the robot (lifted and carried) and it is off the dock */
+    lost: boolean;
     /** robotd's raw error or hazard string */
     error: string | null;
     /** the same, typed for a ValetudoRobotError (see RobotdErrorMapper) */
@@ -46,6 +48,9 @@ function isFiniteNumber(value: unknown): boolean {
     return typeof value === "number" && Number.isFinite(value);
 }
 
+/** robotd's own words for a lost robot (its clean error), so both map to the same code */
+const LOST = "lost: put me on the dock";
+
 class RobotdStateParser {
     static PARSE(state: unknown): RobotdStatus | null {
         if (!isPlainObject(state)) {
@@ -59,6 +64,8 @@ class RobotdStateParser {
         const batteryPct = (state as any).battery_pct;
         const charging = (state as any).charging === true;
         const onCharger = (state as any).on_charger === true;
+        const map = isPlainObject((state as any).map) ? (state as any).map : null;
+        const lost = map !== null && map.lost === true && !onCharger;
 
         let battery: number | null = null;
         if (isFiniteNumber(batteryPct) && batteryPct >= 0 && batteryPct <= 100) {
@@ -134,6 +141,13 @@ class RobotdStateParser {
             status = "error";
             error = hazard;
             errorDetails = ErrorMapper.FROM_HAZARD(hazard);
+        } else if (lost && (status === "paused" || status === "idle")) {
+            // Carried off and left: robotd refuses to clean or resume until it knows where it
+            // is, so say so. A clean that is still moving handles being lost itself (it ends
+            // in a "lost:" error); a paused one stays resumable once the robot is found again.
+            status = "error";
+            error = LOST;
+            errorDetails = ErrorMapper.FROM_CLEAN_ERROR(LOST);
         }
 
         const coveragePct = clean && isFiniteNumber(clean.coverage_pct)
@@ -158,6 +172,7 @@ class RobotdStateParser {
             charging,
             onCharger,
             status,
+            lost,
             flag,
             service,
             error,
