@@ -40,7 +40,7 @@ class RobotdPgm {
             }
 
             const line = decoder.decode(buf.slice(pos, nl));
-            return { line, next: nl + 1 };
+            return { line: line, next: nl + 1 };
         }
 
         let pos = 3;
@@ -100,8 +100,8 @@ class RobotdPgm {
         }
 
         return {
-            width,
-            height,
+            width: width,
+            height: height,
             originMm: { x: originX, y: originY },
             data: buf.slice(pos, pos + totalPixels),
         };
@@ -167,14 +167,14 @@ class RobotdPgm {
         }
 
         return {
-            pixelSizeCm,
-            widthPx,
-            heightPx,
-            floor,
-            wall,
+            pixelSizeCm: pixelSizeCm,
+            widthPx: widthPx,
+            heightPx: heightPx,
+            floor: floor,
+            wall: wall,
             originMm: pgm.originMm,
             topMm: pgm.originMm.y + pgm.height * resMm,
-            pxMm,
+            pxMm: pxMm,
         };
     }
 
@@ -249,9 +249,9 @@ class RobotdPgm {
 
         const segments = [...byId.entries()]
             .sort((a, b) => a[0] - b[0])
-            .map(([id, pixels]) => ({ id, pixels }));
+            .map(([id, pixels]) => ({ id: id, pixels: pixels }));
 
-        return { floor, segments };
+        return { floor: floor, segments: segments };
     }
 
     static WORLD_TO_PX(layers: Layers, xMm: number, yMm: number): [number, number] {

@@ -19,6 +19,24 @@
                 "no-process-exit": "off",
                 "node/no-process-exit": "off"
             }
+        },
+        {
+            "files": ["lib/**/*.ts"],
+            "parser": "@typescript-eslint/parser",
+            "parserOptions": {
+                "ecmaVersion": 2022,
+                "sourceType": "script"
+            },
+            "extends": [
+                "eslint:recommended",
+                "plugin:node/recommended"
+            ],
+            "rules": {
+                "jsdoc/require-param": "off",
+                "jsdoc/require-param-type": "off",
+                "jsdoc/require-returns-type": "off",
+                "no-undef": "off"
+            }
         }
     ]
 }

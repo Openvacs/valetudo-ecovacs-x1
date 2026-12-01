@@ -38,7 +38,7 @@ class RobotdErrorMapper {
                 kind: "transient",
                 level: "error",
                 message: known ? known[1] : "Docking failed. Check the area around the dock, then send the robot home.",
-                raw,
+                raw: raw,
             };
         }
         if (raw.startsWith("lost:")) {
@@ -48,7 +48,7 @@ class RobotdErrorMapper {
                 kind: "transient",
                 level: "error",
                 message: "The robot lost track of where it is. Put it on the dock.",
-                raw,
+                raw: raw,
             };
         }
         if (raw.startsWith("return:") && raw.includes("no progress")) {
@@ -58,7 +58,7 @@ class RobotdErrorMapper {
                 kind: "transient",
                 level: "error",
                 message: "Stopped making progress towards the dock. Free the robot or put it on the dock.",
-                raw,
+                raw: raw,
             };
         }
         if (raw.includes("stuck")) {
@@ -68,7 +68,7 @@ class RobotdErrorMapper {
                 kind: "transient",
                 level: "error",
                 message: "Stuck and can't find a way on. Free the robot, then start it again.",
-                raw,
+                raw: raw,
             };
         }
         return {
@@ -77,7 +77,7 @@ class RobotdErrorMapper {
             kind: "unknown",
             level: "error",
             message: raw.length > 0 ? raw : "Unknown error",
-            raw,
+            raw: raw,
         };
     }
 
@@ -86,7 +86,7 @@ class RobotdErrorMapper {
      */
     static FROM_HAZARD(hazard: string): RobotdError {
         const sensor = (code: string, message: string): RobotdError => {
-            return { code, subsystem: "sensors", kind: "transient", level: "error", message, raw: hazard };
+            return { code: code, subsystem: "sensors", kind: "transient", level: "error", message: message, raw: hazard };
         };
 
         if (hazard === "wheel drop") {

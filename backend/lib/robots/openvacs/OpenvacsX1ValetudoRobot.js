@@ -2,8 +2,11 @@ const capabilities = require("./capabilities");
 const entities = require("../../entities");
 const fs = require("node:fs");
 const Logger = require("../../Logger");
+// @ts-ignore TS 4.8 cannot import .ts; Node 26 strips the types at load time
 const RobotdClient = require("./RobotdClient.ts");
+// @ts-ignore TS 4.8 cannot import .ts; Node 26 strips the types at load time
 const RobotdPgm = require("./RobotdPgm.ts");
+// @ts-ignore TS 4.8 cannot import .ts; Node 26 strips the types at load time
 const RobotdStateParser = require("./RobotdStateParser.ts");
 const ValetudoRobot = require("../../core/ValetudoRobot");
 const { MapLayer, PointMapEntity, ValetudoMap } = require("../../entities/map");

@@ -110,18 +110,18 @@ class RobotdStateParser {
         // robotd latches `stale attitude` at start-up, before the first attitude frame, so every
         // fresh boot would show it until the first Start. Once `hazard_now` (newer robotd) says it
         // is no longer live, the latch means nothing: the next motion command clears it.
-        const latched = motion && typeof motion.hazard === "string" && motion.hazard.length > 0
-            ? motion.hazard
-            : null;
+        const latched = motion && typeof motion.hazard === "string" && motion.hazard.length > 0 ?
+            motion.hazard :
+            null;
         const hazard = latched === "stale attitude" && motion.hazard_now === null ? null : latched;
         const hazardStops = hazard !== null && (status === "paused" || status === "idle");
 
         // A service trip (a recharge, a bin) docks mid-clean and carries on afterwards: docked
         // but resumable, as Valetudo shows a Roborock charging mid-clean.
         const service = cleanState === "service" && typeof clean.service === "string" &&
-            clean.service.length > 0
-            ? clean.service
-            : null;
+            clean.service.length > 0 ?
+            clean.service :
+            null;
 
         if (status === "paused" || (status === "docked" && cleanState === "service")) {
             flag = "resumable";
@@ -137,9 +137,9 @@ class RobotdStateParser {
         let errorDetails: RobotdStatus["errorDetails"] = null;
 
         if (status === "error") {
-            error = clean && typeof clean.error === "string" && clean.error.length > 0
-                ? clean.error
-                : "unknown error";
+            error = clean && typeof clean.error === "string" && clean.error.length > 0 ?
+                clean.error :
+                "unknown error";
             errorDetails = ErrorMapper.FROM_CLEAN_ERROR(error);
         } else if (hazardStops) {
             status = "error";
@@ -154,9 +154,9 @@ class RobotdStateParser {
             errorDetails = ErrorMapper.FROM_CLEAN_ERROR(LOST);
         }
 
-        const coveragePct = clean && isFiniteNumber(clean.coverage_pct)
-            ? clean.coverage_pct
-            : null;
+        const coveragePct = clean && isFiniteNumber(clean.coverage_pct) ?
+            clean.coverage_pct :
+            null;
 
         const nonNegative = (v: unknown): number | null => {
             return clean && isFiniteNumber(v) && (v as number) >= 0 ? (v as number) : null;
@@ -167,23 +167,23 @@ class RobotdStateParser {
         const parsedPose = pose &&
             isFiniteNumber(pose.x) &&
             isFiniteNumber(pose.y) &&
-            isFiniteNumber(pose.th)
-            ? { x: pose.x, y: pose.y, th: pose.th }
-            : null;
+            isFiniteNumber(pose.th) ?
+            { x: pose.x, y: pose.y, th: pose.th } :
+            null;
 
         return {
-            battery,
-            charging,
-            onCharger,
-            status,
-            lost,
-            flag,
-            service,
-            error,
-            errorDetails,
-            coveragePct,
-            areaM2,
-            timeS,
+            battery: battery,
+            charging: charging,
+            onCharger: onCharger,
+            status: status,
+            lost: lost,
+            flag: flag,
+            service: service,
+            error: error,
+            errorDetails: errorDetails,
+            coveragePct: coveragePct,
+            areaM2: areaM2,
+            timeS: timeS,
             pose: parsedPose,
         };
     }
