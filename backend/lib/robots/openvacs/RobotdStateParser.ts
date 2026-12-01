@@ -88,15 +88,15 @@ class RobotdStateParser {
             status = "cleaning";
         } else if (cleanState === "return" || cleanState === "dock") {
             status = "returning";
+        } else if (cleanState === "service") {
+            // The clean keeps its motion slot (motion.auto) while it waits on the dock, so this
+            // comes before the motion checks or a mid-clean recharge would read as "moving".
+            status = "docked";
         } else if (motion && Array.isArray(motion.drive)) {
             status = "manual_control";
         } else if (motion && typeof motion.auto === "string" && motion.auto.length > 0) {
             status = "moving";
-        } else if (
-            cleanState === "service" ||
-            cleanState === "docked" ||
-            onCharger
-        ) {
+        } else if (cleanState === "docked" || onCharger) {
             status = "docked";
         } else {
             status = "idle";

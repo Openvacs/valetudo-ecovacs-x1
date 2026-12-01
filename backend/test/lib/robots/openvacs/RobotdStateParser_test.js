@@ -536,6 +536,20 @@ test("a service trip is docked but resumable, with its reason", () => {
     assert.strictEqual(status.service, "recharge");
 });
 
+test("a service trip is docked even though the clean still holds the motion slot", () => {
+    // robotd as seen in the sim mid-recharge: the clean keeps motion.auto while on the dock
+    const status = RobotdStateParser.PARSE({
+        on_charger: true,
+        charging: true,
+        clean: { state: "service", service: "recharge", room: 1 },
+        motion: { enabled: true, hazard: null, drive: null, auto: "clean cover", hazard_now: null },
+    });
+
+    assert.strictEqual(status.status, "docked");
+    assert.strictEqual(status.flag, "resumable");
+    assert.strictEqual(status.service, "recharge");
+});
+
 test("a service trip without a reason is still resumable", () => {
     const status = RobotdStateParser.PARSE({ clean: { state: "service", service: null } });
 
