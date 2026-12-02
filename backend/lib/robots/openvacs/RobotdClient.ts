@@ -9,14 +9,22 @@ interface RobotdClientOptions {
  * Talks to the openvacs `robotd` daemon over its Unix socket (default /run/robotd.sock).
  * One request per connection: write one line, read one reply line.
  * `get` returns the JSON state; any other line is a command answered with `ok` or `err REASON`.
+ * A socketPath of the form `tcp:HOST:PORT` connects over TCP instead, for a robotd whose socket
+ * is forwarded (the simulator's SIM_TCP, e.g. a dev Valetudo on Windows against the sim in WSL).
  */
 class RobotdClient {
     readonly socketPath: string;
     readonly timeoutMs: number;
+    private readonly tcp: { host: string; port: number } | null;
 
     constructor(options: RobotdClientOptions) {
         this.socketPath = options.socketPath;
         this.timeoutMs = options.timeoutMs ?? 3000;
+        const m = /^tcp:(.+):(\d{1,5})$/.exec(this.socketPath);
+        this.tcp = m ? { host: m[1].replace(/^\[(.*)\]$/, "$1"), port: Number(m[2]) } : null;
+        if (this.tcp && (this.tcp.port < 1 || this.tcp.port > 65535)) {
+            throw new Error(`robotd: bad port in socketPath "${this.socketPath}"`);
+        }
     }
 
     /** Sends one line and resolves with the first reply line (without the newline). */
@@ -28,7 +36,7 @@ class RobotdClient {
         return new Promise((resolve, reject) => {
             let buf = "";
             let done = false;
-            const sock = net.createConnection(this.socketPath);
+            const sock = this.tcp ? net.createConnection(this.tcp) : net.createConnection(this.socketPath);
 
             const finish = (err: Error | null, value?: string) => {
                 if (done) {

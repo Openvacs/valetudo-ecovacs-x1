@@ -29,7 +29,6 @@
  * runs outside WSL), its output in DIR/sim.log for `lost`.
  */
 const fs = require("node:fs");
-const net = require("node:net");
 const path = require("node:path");
 
 const argv = process.argv.slice(2);
@@ -54,14 +53,6 @@ const scenario = process.env.SCENARIO ?? "basic";
 if (!["basic", "lift", "lost", "recharge"].includes(scenario) || (!check && scenario !== "basic")) {
     console.error(`SCENARIO ${scenario}: one of basic lift lost recharge, and only with --check`);
     process.exit(2);
-}
-
-const tcp = /^tcp:(.+):(\d+)$/.exec(socketArg);
-if (tcp) {
-    const orig = net.createConnection;
-    net.createConnection = (a, ...rest) => {
-        return a === socketArg ? orig({ host: tcp[1], port: Number(tcp[2]) }, ...rest) : orig(a, ...rest);
-    };
 }
 
 const entities = require("../lib/entities");

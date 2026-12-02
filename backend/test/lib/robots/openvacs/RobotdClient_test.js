@@ -64,6 +64,27 @@ describe("RobotdClient", () => {
         fs.rmSync(dir, { recursive: true, force: true });
     });
 
+    it("connects over TCP for a tcp:HOST:PORT socket path", async () => {
+        const tcpServer = net.createServer(server.listeners("connection")[0]);
+        await new Promise((r) => {
+            tcpServer.listen(0, "127.0.0.1", r);
+        });
+        try {
+            const c = new RobotdClient({ socketPath: `tcp:127.0.0.1:${tcpServer.address().port}` });
+            await c.command("clean all");
+            assert.strictEqual(got.at(-1), "clean all");
+        } finally {
+            await new Promise((r) => {
+                tcpServer.close(r);
+            });
+        }
+    });
+
+    it("refuses a tcp socket path with a bad port", () => {
+        assert.throws(() => new RobotdClient({ socketPath: "tcp:127.0.0.1:0" }), /bad port/);
+        assert.throws(() => new RobotdClient({ socketPath: "tcp:127.0.0.1:99999" }), /bad port/);
+    });
+
     it("gets the state JSON", async () => {
         const c = new RobotdClient({ socketPath: sockPath });
         assert.deepStrictEqual(await c.get(), { battery_pct: 80, clean: { state: "idle" } });
