@@ -306,10 +306,24 @@ async function faultScenario(robot, { attrs, status, onDock, fail, poll, show, s
             fail(stage, "Start accepted");
         }
     };
-    const docked = async (stage) => {
-        await control.home().catch(e => {
-            fail(stage, `Home: ${e.message}`);
-        });
+    // settleSecs: just after the robot is set on the dock, robotd briefly refuses `home` while the
+    // wheels still read dropped or it relocalises; retry those two refusals, like a person would.
+    const docked = async (stage, settleSecs = 0) => {
+        const end = Date.now() + settleSecs * 1000;
+        for (;;) {
+            const err = await control.home().then(() => {
+                return null;
+            }, e => {
+                return e;
+            });
+            if (err === null) {
+                break;
+            }
+            if (Date.now() >= end || !/hazard: wheel drop|finding my position/.test(err.message)) {
+                fail(stage, `Home: ${err.message}`);
+            }
+            await sleep(1000);
+        }
         await until(stage, dockSecs, () => {
             return onDock() && !status()?.error;
         }, "on the dock, charging, no error");
@@ -408,7 +422,7 @@ async function faultScenario(robot, { attrs, status, onDock, fail, poll, show, s
     await sim("lift", fail);
     await sleep(1500);
     await sim("place 900,800,0", fail);
-    await docked("recover"); // docked() requires no error at the end
+    await docked("recover", 20); // docked() requires no error at the end
     console.log("PASS");
 }
 
