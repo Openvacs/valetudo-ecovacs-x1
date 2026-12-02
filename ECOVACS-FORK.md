@@ -178,6 +178,43 @@ cd backend && npm run start:dev                     # uses ../local/valetudo_con
 The config must be a full config (copy `backend/lib/res/default_config.json`), with
 `embedded: false`, `robot.implementation: "EcovacsX1OmniValetudoRobot"` and the keys above.
 
+### The openvacs robot against the simulator
+
+The `OpenvacsX1ValetudoRobot` implementation talks to openvacs `robotd`, which runs on a PC
+against its simulator (openvacs `robotd/scripts/sim-e2e.sh`, in WSL on Windows). Nothing touches
+a real robot. Start the sim with its socket forwarded to TCP:
+
+```sh
+# in WSL, from the openvacs repo; two-rooms and the recharge flags are optional
+cd robotd && SIM_TCP=18731 SIM_WORLD=two-rooms ROBOTD_ARGS="--recharge-resume 60" \
+  SIMBRIDGE_ARGS="--charge-rate 1" scripts/sim-e2e.sh /tmp/ov-ui
+```
+
+Then copy `backend/lib/res/default_config.json` to `local/openvacs-sim.json` (`local/` is
+gitignored; create it if missing) and set
+`embedded: false`, `webserver.port` (e.g. `18780`), `mqtt.enabled`, `ntpClient.enabled`,
+`networkAdvertisement.enabled` and `updater.enabled` to `false`, and the robot to:
+
+```json
+"robot": {
+  "implementation": "OpenvacsX1ValetudoRobot",
+  "implementationSpecificConfig": {
+    "socketPath": "tcp:127.0.0.1:18731",
+    "mapPath": "//wsl.localhost/Ubuntu/tmp/ov-ui/live.pgm",
+    "roomsPath": "//wsl.localhost/Ubuntu/tmp/ov-ui/rooms.pgm"
+  }
+}
+```
+
+That is for Valetudo on Windows. Inside WSL, use `/tmp/ov-ui/robotd.sock`, `/tmp/ov-ui/live.pgm`
+and `/tmp/ov-ui/rooms.pgm` instead, and no `SIM_TCP`. `socketPath` is `/run/robotd.sock` by
+default; `tcp:HOST:PORT` connects to a forwarded robotd.
+Run `cd backend && npx cross-env VALETUDO_CONFIG_PATH=../local/openvacs-sim.json npm run start`
+and open `http://127.0.0.1:18780/`. Faults go in through the sim's control file, e.g.
+`echo 'battery 15' > /tmp/ov-ui/sim.ctl` mid-clean docks it to recharge, and the dashboard
+reads "Recharging, will carry on". `tools/openvacs-sim-check.js` runs the same setup as a
+scripted regression check (usage at the top of the file).
+
 ## Evidence rules
 
 A capability is only implemented when backed by a request/response captured from a real
