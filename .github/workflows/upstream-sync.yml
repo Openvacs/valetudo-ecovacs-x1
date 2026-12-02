@@ -1,0 +1,58 @@
+# Daily: merge new upstream Valetudo commits into the fork through a PR (sync/upstream-auto).
+# The logic is in .github/upstream-sync.sh (see its header).
+#
+# Token: the repo secret SYNC_TOKEN, a fine-grained PAT for this repo with Contents, Pull requests
+# and Workflows read/write, is recommended. Without it GITHUB_TOKEN is used; then the sync PR does
+# not trigger CI (push an empty commit or close and reopen it to run CI), pushing an upstream
+# change to .github/workflows fails, and "Allow GitHub Actions to create and approve pull requests"
+# must be on (Settings, Actions, General).
+# Turn the daily run off with the repo variable UPSTREAM_SYNC=off.
+name: Upstream sync
+
+on:
+  schedule:
+    - cron: "23 6 * * *"
+  workflow_dispatch:
+    inputs:
+      upstream:
+        description: "owner/repo to sync from"
+        type: string
+        default: Hypfer/Valetudo
+      upstream-branch:
+        type: string
+        default: master
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: upstream-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.event_name != 'schedule' || vars.UPSTREAM_SYNC != 'off'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ secrets.SYNC_TOKEN || github.token }}
+      REPO: ${{ github.repository }}
+      UPSTREAM: ${{ inputs.upstream || 'Hypfer/Valetudo' }}
+      UPSTREAM_BRANCH: ${{ inputs.upstream-branch || 'master' }}
+      BASE: ecovacs-x1-port
+      HAS_SYNC_TOKEN: ${{ secrets.SYNC_TOKEN != '' }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ecovacs-x1-port
+          fetch-depth: 0
+          token: ${{ secrets.SYNC_TOKEN || github.token }}
+      - name: Sync
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ "$HAS_SYNC_TOKEN" != true ]; then
+            echo "> SYNC_TOKEN is not set: using GITHUB_TOKEN, so the sync PR won't trigger CI." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          bash .github/upstream-sync.sh
