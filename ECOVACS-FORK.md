@@ -209,6 +209,10 @@ gitignored; create it if missing) and set
 That is for Valetudo on Windows. Inside WSL, use `/tmp/ov-ui/robotd.sock`, `/tmp/ov-ui/live.pgm`
 and `/tmp/ov-ui/rooms.pgm` instead, and no `SIM_TCP`. `socketPath` is `/run/robotd.sock` by
 default; `tcp:HOST:PORT` connects to a forwarded robotd.
+`"stationTriggers": true` adds the dock's dust-empty, mop-wash and mop-dry buttons (off by
+default). They send robotd's `station collect|wash|wash-stop|dry`, which robotd still refuses
+unless it runs with `--station` and allows that request; robotd has no dry-stop, so that
+button reports an error and drying ends on its own.
 Run `cd backend && npx cross-env VALETUDO_CONFIG_PATH=../local/openvacs-sim.json npm run start`
 and open `http://127.0.0.1:18780/`. Faults go in through the sim's control file, e.g.
 `echo 'battery 15' > /tmp/ov-ui/sim.ctl` mid-clean docks it to recharge, and the dashboard

@@ -26,7 +26,9 @@ const DEFAULTS = Object.freeze({
  * robotd's Unix socket (one request per connection) and the live map PGM it writes.
  *
  * Never auto-detected: select it with robot.implementation = "OpenvacsX1ValetudoRobot".
- * implementationSpecificConfig keys: socketPath, mapPath, roomsPath, statePollIntervalMs, cellMm.
+ * implementationSpecificConfig keys: socketPath, mapPath, roomsPath, statePollIntervalMs, cellMm,
+ * stationTriggers (true adds the dust-empty, mop-wash and mop-dry buttons; off by default, and
+ * robotd still refuses them unless it runs with --station).
  * mapPath must match robotd's --map-out (default /tmp/live.pgm, as uarttap/opdock.sh uses);
  * roomsPath its --rooms-out (room ids of the saved --clean-map). No rooms file: no segments.
  */
@@ -60,6 +62,11 @@ class OpenvacsX1ValetudoRobot extends ValetudoRobot {
         this.registerCapability(new capabilities.OpenvacsMapSegmentationCapability({ robot: this }));
         this.registerCapability(new capabilities.OpenvacsLocateCapability({ robot: this }));
         this.registerCapability(new capabilities.OpenvacsCurrentStatisticsCapability({ robot: this }));
+        if (implConfig.stationTriggers === true) {
+            this.registerCapability(new capabilities.OpenvacsAutoEmptyDockManualTriggerCapability({ robot: this }));
+            this.registerCapability(new capabilities.OpenvacsMopDockCleanManualTriggerCapability({ robot: this }));
+            this.registerCapability(new capabilities.OpenvacsMopDockDryManualTriggerCapability({ robot: this }));
+        }
     }
 
     getManufacturer() {

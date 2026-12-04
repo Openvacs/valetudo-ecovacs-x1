@@ -243,6 +243,35 @@ describe("OpenvacsX1ValetudoRobot", () => {
         await assert.rejects(robot.capabilities.LocateCapability.locate(), /voice off/);
     });
 
+    it("adds the station triggers only with stationTriggers: true", () => {
+        const names = ["AutoEmptyDockManualTriggerCapability", "MopDockCleanManualTriggerCapability", "MopDockDryManualTriggerCapability"];
+        for (const cfg of [{}, { stationTriggers: "yes" }, { stationTriggers: false }]) {
+            const { robot } = makeRobot(cfg);
+            for (const n of names) {
+                assert.strictEqual(robot.hasCapability(n), false, `${n} with ${JSON.stringify(cfg)}`);
+            }
+        }
+        const { robot } = makeRobot({ stationTriggers: true });
+        for (const n of names) {
+            assert.ok(robot.hasCapability(n), n);
+        }
+    });
+
+    it("sends station requests alone, never a clear or a motion", async () => {
+        const { robot, sent } = makeRobot({ stationTriggers: true });
+        await robot.capabilities.AutoEmptyDockManualTriggerCapability.triggerAutoEmpty();
+        await robot.capabilities.MopDockCleanManualTriggerCapability.startCleaning();
+        await robot.capabilities.MopDockCleanManualTriggerCapability.stopCleaning();
+        await robot.capabilities.MopDockDryManualTriggerCapability.startDrying();
+        assert.deepStrictEqual(sent, ["station collect", "station wash", "station wash-stop", "station dry"]);
+        await assert.rejects(robot.capabilities.MopDockDryManualTriggerCapability.stopDrying(), /cannot stop mop drying/);
+        assert.strictEqual(sent.length, 4);
+        robot.client.command = async (line) => {
+            throw new Error(`robotd: ${line}: station disabled (run with --station)`);
+        };
+        await assert.rejects(robot.capabilities.AutoEmptyDockManualTriggerCapability.triggerAutoEmpty(), /station disabled/);
+    });
+
     it("reports the clean's time and area as current statistics", async () => {
         const { robot } = makeRobot();
         const stats = robot.capabilities.CurrentStatisticsCapability;
