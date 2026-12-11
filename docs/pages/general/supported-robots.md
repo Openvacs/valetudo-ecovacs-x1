@@ -873,6 +873,44 @@ Rooting is relatively easy. Usage of [the Dreame Breakout PCB](https://github.co
 Note that these newer robots are less forgiving than older ones. If you mess up during the rooting procedure, recovery requires pulling the battery,
 which is an action that requires destruction of warranty seals.
 
+<br/>
+
+If post-root the Wi-Fi doesn't want to come up even after pressing and holding the two buttons + the bot speaking to you,
+the system might be in a weird state due to our rooting. In that case, stuff might get slightly more complicated.
+
+To fix that state, re-enter fastboot, but, instead of flashing anything, reboot via the helper right away.
+
+Spawning the WiFi AP should now work. Now, turn off the robot and turn it back on. If spawning the WiFi AP still works, you're good.
+If not, then expand the following spoiler.
+
+<details>
+<summary>Help, where's my wlan0</summary>
+
+If you're here, that probably means that the firmware installed when rooting was rather old.
+Dreame shuffled some stuff around between components of the boot chain, meaning that we can end up in a mismatch, where power to the WiFi module is never enabled.
+
+We thus now need to update stuff the normal rooting procedure doesn't touch.
+
+**Note:**<br/>
+Don't be an idiot here. This can brick your robot.<br/>
+It is also specific for the robot the FEL package was made for. Do not do this on any other bot.
+
+
+You've likely wondered why the FEL package you've downloaded for the initial rooting procedure contained a file named `.IGNOREME_toc0.bin`.
+
+As a first step, rename it (`mv .IGNOREME_toc0.bin toc0.bin`), as now is the time to stop ignoring it.
+Then, do the same fastboot instant reboot dance again, so that you can spawn the WiFi AP.
+
+Connect to the AP, then copy the file to the robot's `/tmp` dir - e.g. using `scp -O` or the [valetudo-helper-httpbridge](https://github.com/Hypfer/valetudo-helper-httpbridge).
+Quintuple-check that you're not doing something dumb, that checksums match, and that you're generally lucid and not half-assing any of this.
+
+Then, run `ota-burnboot0 /tmp/toc0.bin`.
+If nothing complained about anything, run `reboot`.
+
+This should permanently fix the root cause of the issue.
+</details>
+
+
 #### Details
 
 **Valetudo Binary**: `aarch64`
@@ -904,6 +942,44 @@ Rooting is relatively easy. Usage of [the Dreame Breakout PCB](https://github.co
 
 Note that these newer robots are less forgiving than older ones. If you mess up during the rooting procedure, recovery requires pulling the battery,
 which is an action that requires destruction of warranty seals.
+
+<br/>
+
+If post-root the Wi-Fi doesn't want to come up even after pressing and holding the two buttons + the bot speaking to you,
+the system might be in a weird state due to our rooting. In that case, stuff might get slightly more complicated.
+
+To fix that state, re-enter fastboot, but, instead of flashing anything, reboot via the helper right away.
+
+Spawning the WiFi AP should now work. Now, turn off the robot and turn it back on. If spawning the WiFi AP still works, you're good.
+If not, then expand the following spoiler.
+
+<details>
+<summary>Help, where's my wlan0</summary>
+
+If you're here, that probably means that the firmware installed when rooting was rather old.
+Dreame shuffled some stuff around between components of the boot chain, meaning that we can end up in a mismatch, where power to the WiFi module is never enabled.
+
+We thus now need to update stuff the normal rooting procedure doesn't touch.
+
+**Note:**<br/>
+Don't be an idiot here. This can brick your robot.<br/>
+It is also specific for the robot the FEL package was made for. Do not do this on any other bot.
+
+
+You've likely wondered why the FEL package you've downloaded for the initial rooting procedure contained a file named `.IGNOREME_toc0.bin`.
+
+As a first step, rename it (`mv .IGNOREME_toc0.bin toc0.bin`), as now is the time to stop ignoring it.
+Then, do the same fastboot instant reboot dance again, so that you can spawn the WiFi AP.
+
+Connect to the AP, then copy the file to the robot's `/tmp` dir - e.g. using `scp -O` or the [valetudo-helper-httpbridge](https://github.com/Hypfer/valetudo-helper-httpbridge).
+Quintuple-check that you're not doing something dumb, that checksums match, and that you're generally lucid and not half-assing any of this.
+
+Then, run `ota-burnboot0 /tmp/toc0.bin`.
+If nothing complained about anything, run `reboot`.
+
+This should permanently fix the root cause of the issue.
+</details>
+
 
 #### Details
 
@@ -1107,20 +1183,6 @@ The Roborock Q7 Max is sold as:
 - Roborock Q7 Max+
 
 #### Comments
-
-**2024-09-28 Update**<br/>
-Starting with robots manufactured somewhere around Q2 2024, Roborock switched to SkyHigh-brand NAND on their newly produced Q7 Max.
-Unfortunately, after dumping quite a few days into it, we haven't been able to get the rooting procedure working with said NAND.
-
-Thus, if you pick up a factory new Q7 Max then chances are that it's not rootable anymore.
-The rooting procedure is still safe. It doesn't brick the robot; it just doesn't work.
-
-You'll only find out that it's SkyHigh NAND once you've disassembled the robot and thus can't return it to the seller anymore.
-Thus, right now your options are:
-- Buying a used Q7 Max
-- Buying from a seller that doesn't move much inventory still selling older Q7 Max
-- Buying something else that is supported by Valetudo
-
 
 Rooting requires full disassembly.
 
