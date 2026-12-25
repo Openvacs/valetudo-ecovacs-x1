@@ -287,6 +287,9 @@ class DreameMovaV50UltraValetudoRobot extends DreameGen4ValetudoRobot {
                 quirkFactory.getQuirk(DreameQuirkFactory.KNOWN_QUIRKS.DUSTBAG_DRYING),
                 quirkFactory.getQuirk(DreameQuirkFactory.KNOWN_QUIRKS.HURDLE_CROSSING_MODE),
                 quirkFactory.getQuirk(DreameQuirkFactory.KNOWN_QUIRKS.OBSTACLE_RETRY_CLEAN_LATER),
+                quirkFactory.getQuirk(DreameQuirkFactory.KNOWN_QUIRKS.FAN_SPEED_ONE_TIME_TURBO),
+                quirkFactory.getQuirk(DreameQuirkFactory.KNOWN_QUIRKS.AUTOMATIC_LIDAR_TOWER_RETRACTION),
+                quirkFactory.getQuirk(DreameQuirkFactory.KNOWN_QUIRKS.STATUS_LED),
             ]
         }));
 
@@ -390,7 +393,10 @@ class DreameMovaV50UltraValetudoRobot extends DreameGen4ValetudoRobot {
         return [
             "mova.vacuum.r2582a",
             "mova.vacuum.r2582h", // Complete
-            "mova.vacuum.r2582c"
+            "mova.vacuum.r2582c",
+            "mova.vacuum.r2582k", // US, apparently?
+            "mova.vacuum.r2525h", // PL
+            "mova.vacuum.r2525a", // CZ
         ].includes(deviceConf?.model);
     }
 }
